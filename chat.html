@@ -98,12 +98,14 @@
 <script src="assets/common.js"></script>
 <script src="assets/config.js"></script>
 <script src="assets/aichat.js"></script>
-<script src="assets/bots.js"></script>
+<script src="assets/agent-runtime.js"></script>
+  <script src="assets/bots.js"></script>
 <script>
 (function(){
   var C=GameCloud, U=UI, $=U.$, esc=U.escapeHtml, me=C.getPlayer();
   var LOBBY='LOBBY', FRIENDS_KEY='gh_chat_friends';
   var current=LOBBY, lastId=0, pollTimer=null, convSig='';
+  var seenIds={}, polling=false; // 防双弹：每条消息只渲染一次，poll 不并发
   var EMOJIS=['👍','😂','😮','👏','🔥','💡','😭','🎉','🤔','❤️','🙌','😄'];
   var personaMap={};
   (window.Bots&&Bots.personas||[]).forEach(function(p){personaMap[p.id]=p;});
@@ -136,7 +138,7 @@
 
   function switchTo(code){
     if(code===current) return;
-    current=code; lastId=0; convSig=''; renderConversations(); renderHeader(); loadHistory();
+    current=code; lastId=0; convSig=''; seenIds={}; polling=false; renderConversations(); renderHeader(); loadHistory();
   }
   function renderHeader(){
     if(current===LOBBY){ $('#chatAv').textContent='🌐'; $('#chatName').textContent='公共聊天室'; $('#chatSub').textContent='大家都在'; }
@@ -144,6 +146,8 @@
   }
 
   function appendMsg(m){
+    if(m.id && seenIds[m.id]) return; // 幂等：同一条消息只渲染一次
+    if(m.id) seenIds[m.id]=1;
     var empty=$('#msgList').querySelector('.empty-chat'); if(empty)empty.remove();
     var mine=m.player_id===me.id;
     var d=document.createElement('div'); d.className='msg'+(mine?' mine':'');
@@ -156,17 +160,21 @@
   }
 
   function loadHistory(){
+    $('#msgList').innerHTML=''; seenIds={};
     C.db.from('chat_messages').select('*').eq('room_code',current).order('id',{ascending:false}).limit(60).then(function(res){
-      var rows=(res.data||[]).reverse(); $('#msgList').innerHTML='';
+      var rows=(res.data||[]).reverse();
       if(!rows.length) $('#msgList').innerHTML='<div class="empty-chat">打个招呼吧～</div>';
       rows.forEach(function(m){ lastId=Math.max(lastId,m.id||0); appendMsg(m); });
     });
   }
   function poll(){
+    if(polling) return; // 并发锁：避免与即时 poll 重叠导致同一批消息 append 两次
+    polling=true;
     C.db.from('chat_messages').select('*').eq('room_code',current).gt('id',lastId).order('id',{ascending:true}).limit(40).then(function(res){
-      var rows=res.data||[]; rows.forEach(function(m){ lastId=Math.max(lastId,m.id||0); appendMsg(m); });
+      var fresh=(res.data||[]).filter(function(m){return !seenIds[m.id];});
+      fresh.forEach(function(m){ lastId=Math.max(lastId,m.id||0); appendMsg(m); });
       renderConversations();
-    });
+    }).catch(function(){}).finally(function(){ polling=false; });
   }
 
   function send(){

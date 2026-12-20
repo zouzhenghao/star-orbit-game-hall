@@ -749,12 +749,23 @@
   }
 
   var GAMES_MAX = { drawguess:6, spy:8, uno:6 };
+
+  // 斗兽棋真实初始棋盘（对象结构 {s:阵营, r:等级}），与 jungle.html startBoard 一致
+  function jungleStart(){
+    var W=7, b=new Array(63).fill(null);
+    function put(c,r,s,rk){ b[r*W+c]={s:s,r:rk}; }
+    put(0,0,2,7);put(6,0,2,6);put(1,1,2,3);put(5,1,2,2);
+    put(0,2,2,1);put(2,2,2,5);put(4,2,2,4);put(6,2,2,8);
+    put(0,8,1,7);put(6,8,1,6);put(1,7,1,3);put(5,7,1,2);
+    put(0,6,1,1);put(2,6,1,5);put(4,6,1,4);put(6,6,1,8);
+    return b;
+  }
   function initialStateFor(game){
     if (game==='gomoku') return { board:new Array(225).fill(0), turn:1, winner:0, last:-1, moves:0, hist:[], config:{size:15,time:30} };
     if (game==='connect4') return { board:new Array(42).fill(0), turn:1, winner:0, last:-1, moves:0, hist:[], config:{size:'7x6',time:30} };
     if (game==='reversi'){ var bd=new Array(64).fill(0); bd[27]=2;bd[28]=1;bd[35]=1;bd[36]=2; return { board:bd, turn:1, winner:0, last:-1, moves:0, hist:[], config:{hints:true,time:30} }; }
     if (game==='xiangqi') return { board: global.Xiangqi?global.Xiangqi.startBoard():new Array(90).fill(''), turn:1, winner:0, last:null, moves:0, hist:[], check:false, deadline:Date.now()+60000, config:{time:60} };
-    if (game==='jungle') return { board:new Array(63).fill(null), turn:1, winner:0, last:null, moves:0, hist:[], config:{time:0} };
+    if (game==='jungle') return { board:jungleStart(), turn:1, winner:0, last:null, moves:0, hist:[], undoReq:null, config:{time:0} };
     if (game==='battleship') return { phase:'setup', turn:1, ready:{}, shots:{'1':[],'2':[]}, hits:{'1':[],'2':[]}, moves:0, config:{extra:true,fleet:'std'} };
     if (game==='drawguess') return { phase:'waiting', round:0, drawerId:null, wordLen:0, revealWord:'', scores:{}, correct:[], turnOrder:[], deadline:0, hintUsed:false, config:{rounds:5,time:90} };
     if (game==='uno') return { phase:'waiting', order:[], turn:0, dir:1, top:null, counts:{}, deck:0, config:{turnTime:0} };
@@ -799,7 +810,7 @@
       var xb = global.Xiangqi ? global.Xiangqi.startBoard() : new Array(90).fill('');
       state={ board:xb, turn:1, winner:0, last:null, moves:0, hist:[], check:false, deadline:Date.now()+60000, config:{time:60} };
     }
-    else if(game==='jungle') state={ board:new Array(63).fill(null), turn:1, winner:0, last:null, moves:0, hist:[], config:{time:0} };
+    else if(game==='jungle') state={ board:jungleStart(), turn:1, winner:0, last:null, moves:0, hist:[], undoReq:null, config:{time:0} };
     else if(game==='drawguess') state={ phase:'waiting', round:0, drawerId:null, wordLen:0, revealWord:'', scores:{}, correct:[], turnOrder:[], deadline:0, hintUsed:false, config:{rounds:5,time:90} };
     else if(game==='uno') state={ phase:'waiting', order:[], turn:0, dir:1, top:null, counts:{}, deck:0, config:{turnTime:0} };
     else if(game==='spy') state={ phase:'waiting', round:0, order:[], votes:{}, spyCount:1, eliminated:[], config:{descTime:45,voteTime:40} };
@@ -837,24 +848,15 @@
       var r=waitRooms[i];
       var humans=await roomHumans(r.code);
       if (!humans.length) continue; // 还没真人来，继续等
-      // 检测到真人加入：机器人发消息确认要不要开局
       var hostBot=PERSONAS.filter(function(x){return x.id===r.host;})[0]||pickPersona();
-      var needStart = r.state && r.state.phase==='waiting' || r.status==='waiting';
+      var needStart = (r.state && r.state.phase==='waiting') || r.status==='waiting';
       if (!needStart) continue;
-      // 判断是否已确认过：只认真人的、且明确表达"开始/开局"的发言
-      // （修复：机器人自己的欢迎语含"玩/开"，旧逻辑导致 confirmed 永远为 true，真人还没说话就强行开局）
-      var msgs=await recentChat(r.code,20);
-      var asked = msgs.some(function(m){ return m.is_bot && /开局吗|现在开局|说声「开始」|要不要开|一起来玩/.test(m.text||''); });
-      if (!asked){
-        await sendChat(r.code, hostBot, 'Welcome！要现在开局吗？说声「开始」就来～ 也可以先聊聊 😄');
-        continue;
-      }
-      var confirmed = msgs.some(function(m){
-        return !m.is_bot && /^(开|开始|开局|来吧|好的|好啊|走起|开整|玩|来一局|可以|OK|ok|开始吧)/i.test(String(m.text||'').trim());
-      });
-      if (!confirmed) continue;
-      // 真人说了确认或机器人已问过：自动开局
-      await startBotRoomWithHuman(r, hostBot, humans[0]);
+      // 自主开局：真人一进房，AI 就像真人一样直接开局，不用等真人喊"开始"
+      // 真人若想先聊，仍可在对局中聊天；AI 会先打一声招呼再落子/发牌
+      var fresh = await C.getRoom(r.code) || r;
+      if (fresh.status!=='waiting' && !(fresh.state&&fresh.state.phase==='waiting')) continue;
+      await sendChat(r.code, hostBot, rand(['来啦，直接开局！','人齐了，我开始啦～','走起走起 😄']));
+      await startBotRoomWithHuman(fresh, hostBot, humans[0]);
     }
   }
 
@@ -936,10 +938,18 @@
           var bp=PERSONAS.filter(function(x){return x.id===bots[j].player_id;})[0];
           if (!bp) continue;
           await touchBot(room.code, bp);
-          var fresh=await C.getRoom(room.code);
-          if (fresh && fresh.status==='playing') await takeTurn(fresh, bp);
-          // UNO：机器人出牌
-          if (fresh && fresh.game==='uno' && chance(0.5)) await unoTurn(fresh, bp);
+          // 独立环境驱动：每个 AI 通过自己的 AgentRuntime 感知→决策→行动
+          // （悔棋申请决策、局势评论、上下文接话、落子都由环境统一处理）
+          var envHandled = false;
+          if (global.AgentRuntime){
+            envHandled = await global.AgentRuntime.step(room.code, bp);
+          }
+          // 环境本轮没行动时，兜底保持对局推进（棋类落子/UNO 出牌）
+          if (!envHandled){
+            var fresh=await C.getRoom(room.code);
+            if (fresh && fresh.status==='playing') await takeTurn(fresh, bp);
+            if (fresh && fresh.game==='uno' && chance(0.5)) await unoTurn(fresh, bp);
+          }
           // 你画我猜的 AI 画画/看图猜词统一在第 6 步处理（此处不再随机乱猜）
         }
         var last=await recentChat(room.code,3);
@@ -976,13 +986,16 @@
       // 维持公开等待房数量：至少 1 个（必定创建，保证广场有真人在等）
       if (waitRooms.length<1) await createBotGame('wait');
 
-      // 5. 推进 AI 表演赛对局
+      // 5. 推进 AI 表演赛对局（经各自 AgentRuntime 独立环境）
       for (var k=0;k<aiRooms.length;k++){
         var ar=aiRooms[k];
         var ps=await roomBots(ar.code);
         for (var q=0;q<ps.length;q++){
           var pp=PERSONAS.filter(function(x){return x.id===ps[q].player_id;})[0];
-          if(pp && chance(0.6)) await takeTurn(ar,pp);
+          if(!pp || !chance(0.6)) continue;
+          var done=false;
+          if (global.AgentRuntime) done = await global.AgentRuntime.step(ar.code, pp);
+          if (!done) await takeTurn(ar, pp);
         }
         if (chance(0.08)){
           var rp = (ps.length && PERSONAS.filter(function(x){return x.id===ps[0].player_id;})[0]) || pickPersona();
@@ -1043,6 +1056,9 @@
     start: start,
     personas: PERSONAS,
     isLeader: isLeader,
+    // 供 AgentRuntime 独立环境调用的标准落子/出牌工具
+    takeTurn: takeTurn,
+    unoTurn: unoTurn,
     onHumanVisit: function(){ if(isLeader()) return onHumanVisit(); },
     lobbyChat: function(){ if(isLeader()) return lobbyChat(); },
     online: function(){ return db.from('bot_presence').select('*').eq('online',true); },

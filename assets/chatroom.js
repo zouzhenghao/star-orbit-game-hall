@@ -12,6 +12,7 @@
   var mounted=false, code=null, me=null, lastId=0, pollTimer=null;
   var box, head, list, input, sendBtn, badge, panel, folded=true, dragging=false, dragOff={x:0,y:0};
   var autoFoldAt=0, inputFocused=false; // 自动弹起节制：用户主动折叠时间 / 输入框是否聚焦
+  var seenIds={}, polling=false; // 去重：seenIds 保证每条消息只渲染一次；polling 防止并发 poll 重叠
 
   var EMOJIS = ['👍','😂','😮','👏','🔥','💡','😭','😡','🎉','🤔','❤️','🙌'];
 
@@ -154,15 +155,19 @@
   }
 
   async function poll(){
-    if(!code) return;
+    if(!code || polling) return; // 并发锁：即时 poll 与定时 poll 不可重叠，杜绝同一批消息被 append 两次
+    polling=true;
     try{
       var res=await C.db.from('chat_messages').select('*').eq('room_code',code)
         .gt('id',lastId).order('id',{ascending:true}).limit(60);
       var rows=res.data||[];
       if(!rows.length) return;
-      var incomingOthers = rows.some(function(m){ return m.player_id!==me.id; });
-      rows.forEach(function(m){ lastId=Math.max(lastId,m.id||0); append(m); });
-      badge.textContent=(parseInt(badge.textContent,10)||0)+rows.length;
+      // 双重去重：即使 lastId 因并发尚未更新，seenIds 也能拦住已渲染过的消息
+      var fresh=rows.filter(function(m){ return !seenIds[m.id]; });
+      if(!fresh.length) return;
+      var incomingOthers = fresh.some(function(m){ return m.player_id!==me.id; });
+      fresh.forEach(function(m){ lastId=Math.max(lastId,m.id||0); append(m); });
+      badge.textContent=(parseInt(badge.textContent,10)||0)+fresh.length;
       if(folded){
         bumpUnread();
         // 收到他人（含模拟真人玩家）消息时自动弹起，让玩家看得到；用户主动折叠后 20 秒内不再自动弹
@@ -170,9 +175,13 @@
       }
       else document.getElementById('crBubbleCnt').style.display='none';
     }catch(e){}
+    finally{ polling=false; }
   }
 
   function append(m){
+    // 幂等：同一条消息 id 只渲染一次（双弹根因就在这里）
+    if(m.id && seenIds[m.id]) return;
+    if(m.id) seenIds[m.id]=1;
     var empty=list.querySelector('.empty'); if(empty) empty.remove();
     var mine=m.player_id===me.id;
     var admin=m.is_admin||false;
@@ -189,7 +198,7 @@
   function mount(roomCode, playerId, playerName){
     if(mounted||!roomCode) return;
     code=roomCode; me={id:playerId, name:playerName||'玩家'};
-    folded=true;
+    folded=true; seenIds={}; lastId=0; polling=false;
     ensureDom();
     C.db.from('chat_messages').select('*').eq('room_code',code).order('id',{ascending:false}).limit(30)
       .then(function(res){
@@ -199,7 +208,7 @@
     pollTimer=setInterval(function(){ if(!document.hidden) poll(); },1300);
     mounted=true;
   }
-  function unmount(){ clearInterval(pollTimer); if(box) box.remove(); mounted=false; code=null; lastId=0; }
+  function unmount(){ clearInterval(pollTimer); if(box) box.remove(); mounted=false; code=null; lastId=0; seenIds={}; polling=false; }
 
   global.ChatRoom={ mount:mount, unmount:unmount, open:open, fold:fold };
 })(window);
