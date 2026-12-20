@@ -101,27 +101,45 @@
   var chain = Promise.resolve();
   var cache = {};
 
-  // 轻量"记忆"：每个房间/频道记住最近几轮对话的一句话摘要，不含原文，极低 token
-  // 结构 { key: [{ n: 玩家名, s: 摘要 }, ...] }，最多 5 条
-  var MEM_MAX = 5;
-  var memories = {};
-  function memoryKey(ctx) {
-    return (ctx && ctx.memoryKey) || 'global';
+  /* ---------- 长期记忆：localStorage 持久化，跨刷新保留，像老朋友 ----------
+   * memories: { key: [{ n, s, t }] }  每个频道最近 6 条对话摘要
+   * profile:  { 玩家名: { games:[爱玩的游戏], traits:[特点], seen:次数 } }  玩家画像
+   */
+  var MEM_MAX = 6;
+  var MEM_STORE = 'gh_ai_memory_v1';
+  var PROFILE_STORE = 'gh_ai_profile_v1';
+  function loadJSON(k, def){
+    try{ return JSON.parse(localStorage.getItem(k)) || def; }catch(e){ return def; }
   }
+  function saveJSON(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+  var memories = loadJSON(MEM_STORE, {});
+  var profile = loadJSON(PROFILE_STORE, {});
+  function memoryKey(ctx) { return (ctx && ctx.memoryKey) || 'global'; }
+
   function remember(ctx, playerName, text) {
     var k = memoryKey(ctx);
     var arr = memories[k] || (memories[k] = []);
     var s = summarize(playerName, text);
     if (s) {
-      arr.push({ n: playerName || '某人', s: s });
+      arr.push({ n: playerName || '某人', s: s, t: Date.now() });
       while (arr.length > MEM_MAX) arr.shift();
+      saveJSON(MEM_STORE, memories);
+    }
+    // 更新玩家画像：记住昵称、爱玩的游戏、提到的特点
+    if (playerName) {
+      var pf = profile[playerName] || (profile[playerName] = { games:[], traits:[], seen:0 });
+      pf.seen++;
+      var gs = detectGames(text);
+      gs.forEach(function(g){ if (pf.games.indexOf(g)<0) { pf.games.push(g); if(pf.games.length>4) pf.games.shift(); } });
+      var trait = detectTrait(text);
+      if (trait && pf.traits.indexOf(trait)<0) { pf.traits.push(trait); if(pf.traits.length>5) pf.traits.shift(); }
+      saveJSON(PROFILE_STORE, profile);
     }
   }
   // 不调用大模型，用极简规则把一句话压成要点（省 token）
   function summarize(name, text) {
     var s = String(text || '').trim().slice(0, 30);
     if (!s) return '';
-    // 只过滤纯空白/纯标点/纯 emoji；中文是正常内容（\W 会误伤中文，不能用）
     var meaningful = Array.from(s).filter(function(ch){
       var cp = ch.codePointAt(0);
       return /[\u4e00-\u9fffA-Za-z0-9]/.test(ch) || (cp >= 0x1F300 && cp <= 0x1FAFF && ch.length>1);
@@ -129,10 +147,44 @@
     if (!meaningful.length) return '';
     return s;
   }
+  var GAME_WORDS = { '五子棋':1,'四子棋':1,'象棋':1,'黑白棋':1,'斗兽棋':1,'海战棋':1,'你画我猜':1,'卧底':1,'UNO':1,'贪吃蛇':1,'俄罗斯方块':1,'2048':1 };
+  function detectGames(text){
+    var t=String(text||''), found=[];
+    for (var g in GAME_WORDS){ if (t.indexOf(g)>=0) found.push(g); }
+    return found;
+  }
+  function detectTrait(text){
+    var t=String(text||'');
+    if (/ rookie|新手|不会|第一次|菜鸟/.test(t)) return '自称新手';
+    if (/厉害|牛|强|赢|大佬|高手/.test(t)) return '实力不错';
+    if (/喜欢|爱玩/.test(t)) return '爱玩游戏';
+    if (/熬夜|困|晚安/.test(t)) return '夜猫子';
+    if (/哈哈|笑死|搞笑/.test(t)) return '爱笑';
+    return '';
+  }
   function recall(ctx) {
     var arr = memories[memoryKey(ctx)] || [];
-    if (!arr.length) return '';
-    return '你们之前聊过：' + arr.map(function (x) { return x.n + '说' + x.s; }).join('；') + '。';
+    var out = [];
+    // 最近对话摘要（带时间感，像真人记得"上次"）
+    if (arr.length) {
+      var recent = arr.slice(-4).map(function (x) {
+        var ago = x.t ? (Date.now()-x.t) : 0;
+        var tag = ago > 86400000 ? '前几天' : (ago > 3600000 ? '上次' : '刚才');
+        return tag + x.n + '说' + x.s;
+      });
+      out.push('你们之前聊过：' + recent.join('；') + '。');
+    }
+    // 玩家画像：让 AI 记得对方是谁、爱玩什么
+    var ctxName = ctx && ctx.speakerName;
+    if (ctxName && profile[ctxName]) {
+      var pf = profile[ctxName];
+      var bits = [];
+      if (pf.seen > 2) bits.push('已经聊过好几次了');
+      if (pf.games.length) bits.push('喜欢玩' + pf.games.join('、'));
+      if (pf.traits.length) bits.push(pf.traits.join('、'));
+      if (bits.length) out.push('关于' + ctxName + '：' + bits.join('，') + '。');
+    }
+    return out.join('\n');
   }
 
   function now() { return Date.now(); }
@@ -369,6 +421,8 @@
     allPersonaPrompts: allCustomPersonas,
     setKey: function(k){ try{ k?localStorage.setItem(KEY_STORE,k):localStorage.removeItem(KEY_STORE); }catch(e){} cache={}; },
     getKey: function(){ return getKey() ? 'configured' : ''; }, // 不回传真实密钥
-    clearCache: function () { cache = {}; memories = {}; }
+    clearCache: function () { cache = {}; },
+    clearMemory: function(){ memories={}; profile={}; saveJSON(MEM_STORE,memories); saveJSON(PROFILE_STORE,profile); },
+    profile: function(name){ return name?profile[name]:profile; }
   };
 })(window);
