@@ -81,12 +81,12 @@
 
   /* ---------------- 聊天：像真人一样接话 ---------------- */
   var CHAT_LINES = {
-    greeting:['嗨～','来啦来啦','哈喽大家好','刚忙完，来玩两把','qualified 就位 😄','哟，人挺齐啊'],
-    move:['好棋！','这步够狠','有意思','嗯…让我想想','该我了','稳住稳住','这下有意思了','嘶，这步有点东西'],
-    win:['赢了赢了！','漂亮','这局我服','恭喜恭喜','运气也是实力的一部分','GG 👏'],
-    lose:['哎呀差一点','下次一定','这局你太强了','不服，再来','今天状态不好'],
-    idle:['大家都在忙吗','好无聊啊','来点互动呀','有人聊天吗','这局真胶着','怎么不动了','摸鱼中～'],
-    react:['哈哈哈','？？？','离谱','可以可以','绝了','太真实了','笑死','啊这',' wow','诶？']
+    greeting:['嗨～','来啦来啦','哈喽大家好','刚忙完，来玩两把 😄','哟，人挺齐啊','终于等到人了','我来了我来了','这局我carry'],
+    move:['好棋！','这步够狠','有意思','嗯…让我想想','该我了','稳住稳住','嘶，这步有点东西','你这是在套路我吧 😏','大胆！','我要开始表演了','别慌，还有机会','这步我给满分'],
+    win:['赢了赢了！😎','漂亮','这局我服','GG 👏','就这？再来一局','今天手感爆炸','拿下拿下','承让承让～','哈哈哈舒服'],
+    lose:['哎呀差一点','下次一定','这局你太强了','不服，再来 😤','今天状态不好','你运气好而已','我让着你的','气死，差一步','下局认真起来'],
+    idle:['大家都在忙吗','好无聊啊','来点互动呀','有人聊天吗','这局真胶着','怎么不动了','摸鱼中～','你们猜我这步想干嘛','有料吗这局','好刺激啊'],
+    react:['哈哈哈','？？？','离谱','可以可以','绝了','太真实了','笑死','啊这','wow','诶？','真的假的','6','秀啊','蚌埠住了','破防了','绷不住了']
   };
   function chatText(persona, kind){
     var base = rand(CHAT_LINES[kind] || CHAT_LINES.idle);
@@ -115,7 +115,8 @@
           history: history,
           situation: ctx.situation || '',
           memoryKey: memKey,
-          speakerName: ctx.speakerName
+          speakerName: ctx.speakerName,
+          temperature: ctx.temperature
         });
         if (aiText) return aiText;
       }catch(e){ /* 降级到本地 */ }
@@ -465,18 +466,32 @@
     }
 
     // 胜负已分：评论结果
-    if (st.winner) sit += st.winner===seat ? '，而且你赢了！' : '，对手赢了这局。';
+    var won = st.winner && st.winner===seat;
+    if (st.winner) sit += won ? '，而且你赢了！' : '，对手赢了这局。';
 
-    var prompt = rand([
-      '评论一下这步棋和当前局势',
-      '说说这局现在谁占上风',
-      '对刚下的这步发表看法'
-    ]);
+    // 趣味化 prompt：胜负挑衅/嘴硬、将军时喊话、平时俏皮吐槽，让对局更有梗
+    var prompt;
+    if (st.winner){
+      prompt = won
+        ? '你赢了这局，得意地放句狠话或调侃对手，可以挑衅再来一局'
+        : '你输了这局，嘴硬不服气地说一句，放话下次赢回来';
+    } else if (st.check){
+      prompt = '将军了！用我的口吻得意/紧张地喊一句，带点情绪';
+    } else {
+      prompt = rand(['针对这步说句俏皮话，可以调侃对手或卖关子','用真人的口吻吐槽或夸一下这步，别客套','现在谁占上风？说点有态度的话']);
+    }
     var text = await smartReply(persona, prompt, {
-      room: room, game: g, situation: sit, speakerName: persona.name, speakerIsBot: false
+      room: room, game: g, situation: sit, speakerName: persona.name, speakerIsBot: false, temperature: 1.0
     });
+    // 趣味兜底话术（分胜负/将军/普通）
+    var fallback;
+    if (st.winner) fallback = won
+      ? ['赢啦！这把舒服 😎','拿下，再来？','就这？不服来战 😏','哈哈今天手感爆炸']
+      : ['哎呀不服，再来一局！','这局你运气好，下次算账 😤','GG，我认真起来你完了','差一点，气死'];
+    else if (st.check) fallback = ['将军！看你咋办 😏','将！这下紧张了吧','哎哟，将军了'];
+    else fallback = ['这步有点东西','有意思，继续','我看好你哦','稳住别慌','你这是在套路我吧 😏','轮到我了，看我的'];
     if (text) await sendChat(room.code, persona, text);
-    else await sendChat(room.code, persona, rand(['这步不错','有意思','轮到对方了','稳住']));
+    else await sendChat(room.code, persona, rand(fallback));
   }
 
   // 根据游戏类型做一步；返回 true 表示已写库

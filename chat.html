@@ -40,6 +40,8 @@
   .msg .av{width:34px;height:34px;flex:0 0 34px;border-radius:11px;display:grid;place-items:center;font-size:19px;background:rgba(255,255,255,.07)}
   .msg .bubble{padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.07);font-size:13px;line-height:1.6;word-break:break-word}
   .msg .nm{font-size:10px;color:var(--muted);margin-bottom:2px}
+  .typing-dots{display:inline-block;animation:tp 1.2s infinite}
+  @keyframes tp{0%,60%,100%{opacity:.3}30%{opacity:1}}
   .msg.mine{align-self:flex-end;flex-direction:row-reverse}
   .msg.mine .bubble{background:linear-gradient(135deg,rgba(108,140,255,.5),rgba(160,107,255,.4))}
   .msg.mine .nm{text-align:right}
@@ -139,7 +141,9 @@
 
   function switchTo(code){
     if(code===current) return;
-    current=code; lastId=0; convSig=''; seenIds={}; polling=false; renderConversations(); renderHeader(); loadHistory();
+    current=code; lastId=0; convSig=''; seenIds={}; polling=false;
+    clearTimeout(typingTimer); showTyping(false);
+    renderConversations(); renderHeader(); loadHistory();
   }
   function renderHeader(){
     if(current===LOBBY){
@@ -173,9 +177,22 @@
     });
   }
 
+  function showTyping(on){
+    var t=$('#typingRow');
+    if(on){
+      if(t) return;
+      var p=botOf(current);
+      var d=document.createElement('div'); d.className='msg'; d.id='typingRow';
+      d.innerHTML='<div class="av">'+(p?p.av:'🙂')+'</div><div><div class="nm">'+(p?esc(p.name):'对方')+'</div>'+
+        '<div class="bubble" style="color:var(--muted)">正在输入<span class="typing-dots">…</span></div></div>';
+      $('#msgList').appendChild(d);
+      $('#msgList').scrollTop=$('#msgList').scrollHeight;
+    } else if(t){ t.remove(); }
+  }
   function appendMsg(m){
     if(m.id && seenIds[m.id]) return; // 幂等：同一条消息只渲染一次
     if(m.id) seenIds[m.id]=1;
+    if(m.is_bot) showTyping(false); // 真人收到 AI 回复，移除"正在输入"
     var empty=$('#msgList').querySelector('.empty-chat'); if(empty)empty.remove();
     var mine=m.player_id===me.id;
     var d=document.createElement('div'); d.className='msg'+(mine?' mine':'');
@@ -205,12 +222,17 @@
     }).catch(function(){}).finally(function(){ polling=false; });
   }
 
+  var typingTimer=null;
   function send(){
     var text=$('#msgInput').value.trim(); if(!text) return;
     $('#msgInput').value='';
     C.db.from('chat_messages').insert({room_code:current,player_id:me.id,player_name:me.name||'玩家',text:text.slice(0,100),is_bot:false}).select().then(function(res){
       if(res&&res.data&&res.data[0]){
         var mid=res.data[0].id;
+        // 像真人聊天：对方"正在输入…"，AI 回复到达后自动消失
+        showTyping(true);
+        clearTimeout(typingTimer);
+        typingTimer=setTimeout(function(){ showTyping(false); },12000);
         if(window.Bots&&Bots.onHumanMessage) Bots.onHumanMessage(current,text,mid,me.name);
       }
       poll();

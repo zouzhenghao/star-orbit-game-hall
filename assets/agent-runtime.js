@@ -200,11 +200,15 @@
       return { type:'undo', agree:agree };
     }
 
-    // 决策2：终局 —— 胜负已分，偶尔评论一句（低概率，省 token）
+    // 决策2：终局 —— 胜负已分，像真人一样热闹地反应（每局每 AI 说一次）
     if (st.winner){
-      if (Date.now()-this.cooldown.comment > 45000 && chance(0.3)){
-        this.cooldown.comment = Date.now();
-        return { type:'say', text:null, purpose:'result' };
+      var resultKey = 'result:'+env.code+':'+st.moves;
+      if (!this._lastResult || this._lastResult!==resultKey){
+        if (chance(0.85)){
+          this._lastResult = resultKey;
+          this.cooldown.comment = Date.now();
+          return { type:'say', text:null, purpose:'result' };
+        }
       }
       return null;
     }
@@ -480,22 +484,47 @@
     }catch(e){}
   };
 
-  // 生成发言：真实 AI（受预算控制）+ 本地拟人兜底
+  // 生成发言：真实 AI（受预算控制）+ 本地拟人兜底（分场景、带情绪、有趣）
   Agent.prototype.generateSpeech = async function(env, purpose){
     var me = this.p;
     var A = global.AIChat;
-    var localLines = purpose==='result'
-      ? ['这局爽快！','承让承让','再来一局？','GG 👏']
-      : ['有道理','哈哈','这步有点东西','轮到我了','稳住'];
-    if (A && A.available() && chance(0.55)){
+    var st = env.state||{};
+    var won = st.winner && st.winner===env.seat;
+    // 分场景的趣味话术库：胜负/局势/接话，都带情绪和人格
+    var lines;
+    if (purpose==='result'){
+      lines = won
+        ? ['赢了赢了！这把舒服 😎','哈哈哈拿下，再来一局？','承让承让～','就这？还要再来吗 😏','今天手感不错！']
+        : ['哎呀差一点，不服！','这局你太强了，再来','运气问题，再来一把一定赢','GG，下一局我认真了 😤'];
+    } else if (purpose==='comment'){
+      lines = ['这步有点东西啊','有意思，我看好你','稳住稳住，别慌','这个时候敢这么下，胆子大','嘶，这步我要想想','轮到我了，看我的','你这是在套路我吧 😏'];
+    } else {
+      lines = ['哈哈真的假的','有道理','懂了懂了','你这话我记住了','哈哈哈笑死','确实','那必须的','诶？还有这种操作'];
+    }
+    // 叠加人格口头禅
+    if (me.talk && me.talk.length && chance(0.5)) lines = lines.concat(me.talk);
+    var localLines = lines;
+
+    if (A && A.available() && chance(0.7)){
+      var situation = env.situation + '。你的记忆：'+(this.recall().join('；')||'无');
+      // 关键：明确要求拟人化情绪，允许垃圾话/调侃/卖关子，让游戏更有趣
+      var prompt;
+      if (purpose==='result'){
+        prompt = won ? '我赢了这局，用我的口吻得意/调侃地说一句（可挑衅再来一局）'
+                     : '我输了这局，用我的口吻不服气/嘴硬地说一句（可放狠话下次赢回来）';
+      } else if (purpose==='comment'){
+        prompt = '针对当前局势说一句俏皮话，可以调侃对手、卖关子、或放点垃圾话，别客套';
+      } else {
+        prompt = env.chat && env.chat.length ? env.chat[env.chat.length-1].text : '随便聊点游戏相关的';
+      }
       var ctx = {
         game: env.game,
-        situation: env.situation + '。你的记忆：'+(this.recall().join('；')||'无'),
-        speakerName: null,
-        memoryKey: env.code
+        situation: situation,
+        speakerName: (env.chat&&env.chat.length&&env.chat[env.chat.length-1].player_name)||null,
+        memoryKey: env.code,
+        temperature: 1.0 // 更活泼、更有变化
       };
-      var text = await A.ask(me, purpose==='reply' ? env.chat[env.chat.length-1].text : '评论一下当前局势',
-        ctx).catch(function(){ return null; });
+      var text = await A.ask(me, prompt, ctx).catch(function(){ return null; });
       if (text) return text;
     }
     return rand(localLines);

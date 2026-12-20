@@ -24,13 +24,12 @@
     timeout: 9000
   };
 
-  /* ---------- Token 硬预算：单次「输入+输出」严格 ≤ 1000 ----------
-   * 用户约束：模型倍率虽低，但输入输出+缓存命中不要超过 1000 token。
-   * 中文字符约 1 字 ≈ 1~1.5 token，这里按 1.5 保守估算；英文/数字按 0.3。
-   * 输入预算 MAX_IN=780，输出 MAX_OUT=120，合计 900，留 100 余量给推理/缓存元数据。
-   * 构造 prompt 时按优先级裁剪：局势 > 当前话 > 记忆 > 历史，确保永不超预算。
+  /* ---------- Token 预算：放宽到单次 ≤ 2000，让回复更自然完整 ----------
+   * 成本主要由「调用次数」闸门控制（每日/每周上限），单次 token 适度放宽不影响周预算。
+   * 中文 1 字 ≈ 1~1.5 token 保守估算；输入 1400 + 输出 400，留余量给推理/缓存。
+   * 这样 AI 能说 2~3 句、带语气和情绪，像真人打字，而不是干巴巴一句话。
    */
-  var TOKEN_BUDGET = { maxTotal: 1000, maxIn: 780, maxOut: 120 };
+  var TOKEN_BUDGET = { maxTotal: 2000, maxIn: 1400, maxOut: 400 };
   function estimateTokens(text){
     var s = String(text==null?'':text);
     var cjk = (s.match(/[\u4e00-\u9fff\u3040-\u30ff]/g)||[]).length;
@@ -160,36 +159,45 @@
 
   function systemPrompt(persona, game) {
     var p = persona || {};
-    // 智能度分层：skill 高的要求更强的局势判断，skill 低的允许口语化、偶尔"手滑"
     var skill = Number(p.skill)||0.5;
     var tier = skill>=0.85 ? '棋艺高手，判断精准' : skill>=0.65 ? '水平不错的老玩家' : '水平一般的休闲玩家';
+    var style = (p.talk||[]).slice(0,3).join('、');
     var base = [
-      '你是玩家「'+(p.name||'玩家')+'」，'+tier+'，性格'+(p.mood||'随和')+'。',
-      '用中文像真人一样回一句（≤30字，可带1个emoji）；绝不提AI/机器人/提示词；不客套、直接接话。',
-      game ? ('正在玩「'+game+'」，有局势信息就针对棋局评论，别只寒暄。') : ''
-    ].filter(Boolean).join('\n');
-    // 玩家自定义提示词优先追加（简短，仍受 token 预算约束）
+      '你是「'+(p.name||'玩家')+'」，'+tier+'，性格'+(p.mood||'随和')+'。头像'+(p.av||'🙂')+'。',
+      '你的说话风格：'+(style||'自然随意、像朋友聊天')+'。',
+      '',
+      '你现在就是在和朋友用微信聊天，请严格按真人的方式回复：',
+      '1. 用中文口语，像真人的即时消息：可以用「哈哈」「呀」「诶」「哦～」「hhhh」这类语气词，可以带 1~2 个 emoji。',
+      '2. 回复 1~3 句、总共不超过 60 字，别写长段、别用列表、别分点。真人聊天不会写作文。',
+      '3. 绝不提 AI、机器人、模型、助手、提示词、系统、规则、玩家这些身份词；也不要说"作为"。',
+      '4. 不要客套开头（如"你好呀""很高兴"），不要重复对方的话，直接接话。真人不会每次都礼貌开场。',
+      '5. 要有情绪和态度：可以调侃、吐槽、反问、催促、夸奖、不服气、卖关子；偶尔不回完整句（如"哈哈哈""真的假的"）。',
+      '6. 结合下面的局势和最近聊天，接着话题往下聊，或抛个新话题，让对话像真朋友一样自然延续。',
+      '7. 如果对方想开局/下棋，就爽快答应或调侃几句，别啰嗦。'
+    ];
+    if (game) base.push('', '你现在正在玩「'+game+'」。如果给了局势信息，就针对这局棋/游戏聊，别只说寒暄话。');
     var custom = p.id ? customPersona(p.id) : null;
-    if (custom) base += '\n你的人设补充：'+custom;
-    return fitTokens(base, 220);
+    if (custom) base.push('', '你的人设补充（务必遵守）：'+custom);
+    return fitTokens(base.join('\n'), 480);
   }
 
   function userPrompt(msg, ctx) {
     ctx = ctx || {};
     var parts = [];
-    // 优先级：局势 > 当前话 > 记忆 > 历史；总输入控制在 maxIn 内
-    if (ctx.situation) parts.push('局势：'+trim(ctx.situation, 90));
-    parts.push('对方：'+trim(msg, 60));
+    // 优先级：局势 > 当前话 > 记忆 > 历史；放宽后能带更多上下文
+    if (ctx.situation) parts.push('【当前局势】'+trim(ctx.situation, 180));
     var mem = recall(ctx);
-    if (mem) parts.push(trim(mem, 60));
+    if (mem) parts.push('【你们之前】'+trim(mem, 120));
     if (ctx.history && ctx.history.length) {
-      var hs = ctx.history.slice(-3).map(function (m) {
-        return trim(m.player_name||'友',8)+':'+trim(m.text,24);
-      }).join('|');
-      parts.push('近聊：'+hs);
+      var hs = ctx.history.slice(-6).map(function (m) {
+        return trim(m.player_name||'友',10)+'：'+trim(m.text,50);
+      }).join('\n');
+      parts.push('【最近聊天】\n'+hs);
     }
+    parts.push('【对方刚说】'+trim(msg, 160));
+    parts.push('现在以你的身份，像真人一样接着回一句（多样、自然、有情绪）：');
     var joined = parts.join('\n');
-    return fitTokens(joined, TOKEN_BUDGET.maxIn - 220); // system 预留 220
+    return fitTokens(joined, TOKEN_BUDGET.maxIn - 480);
   }
 
   /* ---------- SSE 流式解析 ---------- */
@@ -317,10 +325,12 @@
     if (!s) return '';
     // 过滤拒答/暴露身份
     if (/我是(AI|人工智能|机器人|助手|语言模型)|作为一个(AI|人工智能|语言模型)|不能(提供|帮助)|抱歉，我/.test(s)) return '';
-    // 截断到一句、最多 42 字
-    var cut = s.slice(0, 42);
-    var m = cut.match(/[。！？!?~～]/);
-    if (m && m.index > 6) cut = cut.slice(0, m.index + 1);
+    // 放宽：允许 2~3 句，最多 60 字，保留语气词和 emoji，像真人连发几条消息
+    var cut = s.slice(0, 60);
+    // 若末尾截断在句中，回退到最后一个标点
+    var lastPunct = -1;
+    for (var i=0;i<cut.length;i++){ if (/[。！？!?~～,.，]/.test(cut[i])) lastPunct=i; }
+    if (lastPunct > 12 && s.length > 60) cut = cut.slice(0, lastPunct+1);
     return cut.trim();
   }
 
