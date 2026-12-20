@@ -15,6 +15,7 @@
   var seenIds={}, polling=false; // 去重：seenIds 保证每条消息只渲染一次；polling 防止并发 poll 重叠
   var LOBBY='LOBBY', roomCode=null, channel='room', gameLabel=''; // 双频道：room=房间聊天 / lobby=公开大厅
   var inviteSentAt=0;
+  var typingTimer=null, typingAfterId=0; // 正在输入提示：发消息后显示，收到 AI 回复后消失
 
   var EMOJIS = ['👍','😂','😮','👏','🔥','💡','😭','😡','🎉','🤔','❤️','🙌'];
 
@@ -38,6 +39,10 @@
     '.cr-msg.admin .nm{color:#ffd166} .cr-msg .adm-tag{font-size:9px;background:rgba(255,209,102,.2);',
       'color:#ffd166;padding:1px 5px;border-radius:6px;margin-left:4px}',
     '.cr-msg .tx{color:#eef1ff}',
+    /* 正在输入提示 */
+    '.cr-typing{font-size:10px;color:#96a0c4;padding:2px 0 8px;display:flex;align-items:center;gap:6px}',
+    '.cr-typing .dots{display:inline-block;animation:crtd 1.2s infinite;letter-spacing:2px}',
+    '@keyframes crtd{0%,60%,100%{opacity:.3}30%{opacity:1}}',
     /* 频道切换 tab */
     '.cr-tabs{display:flex;gap:4px;padding:6px 9px 2px;background:rgba(0,0,0,.14)}',
     '.cr-tabs button{flex:1;background:rgba(255,255,255,.05);border:1px solid rgba(139,156,255,.14);color:#96a0c4;',
@@ -167,11 +172,23 @@
   // 当前频道的房间码：本房间 or 公开大厅
   function activeCode(){ return channel==='lobby' ? LOBBY : code; }
 
+  // 正在输入提示：仅在面板展开时显示，不挡棋盘（折叠气泡形态不显示）
+  function showTyping(on){
+    var old=document.getElementById('crTyping');
+    if (!on){ if(old) old.remove(); clearTimeout(typingTimer); return; }
+    if (old || !list || folded) return; // 折叠时不显示，避免干扰
+    var d=document.createElement('div'); d.className='cr-typing'; d.id='crTyping';
+    d.innerHTML='💬 对方正在输入<span class="dots">…</span>';
+    list.appendChild(d); list.scrollTop=list.scrollHeight;
+    clearTimeout(typingTimer);
+    typingTimer=setTimeout(function(){ var t=document.getElementById('crTyping'); if(t)t.remove(); }, 12000);
+  }
+
   // 切换频道：重置渲染状态并重载该频道历史
   function switchChannel(ch){
     if (!ch || ch===channel) return;
     channel=ch;
-    lastId=0; seenIds={}; polling=false;
+    lastId=0; seenIds={}; polling=false; showTyping(false);
     var tabs=document.querySelectorAll('#crTabs button');
     Array.prototype.forEach.call(tabs, function(b){ b.classList.toggle('on', b.getAttribute('data-ch')===ch); });
     var title=document.getElementById('crTitle');
@@ -221,6 +238,8 @@
       if(global.SFX&&SFX.tap) SFX.tap();
       // 传消息 id 给机器人，用于去重（避免对同一句回复两次）
       var mid = (res && res.data && res.data[0] && res.data[0].id) || 0;
+      // 真人发消息后显示"对方正在输入…"，收到回复后自动消失（像真人聊天）
+      typingAfterId = mid; showTyping(true);
       if(global.Bots&&Bots.onHumanMessage) Bots.onHumanMessage(target,text,mid,me.name);
       poll();
     }).catch(function(e){
@@ -258,6 +277,8 @@
     // 幂等：同一条消息 id 只渲染一次（双弹根因就在这里）
     if(m.id && seenIds[m.id]) return;
     if(m.id) seenIds[m.id]=1;
+    // 收到他人（AI/模拟真人）的回复，且在我发消息之后 → 移除"正在输入"
+    if (m.id && m.id > typingAfterId && m.player_id !== me.id) showTyping(false);
     var empty=list.querySelector('.empty'); if(empty) empty.remove();
     var mine=m.player_id===me.id;
     var admin=m.is_admin||false;
@@ -302,7 +323,7 @@
     pollTimer=setInterval(function(){ if(!document.hidden) poll(); },1300);
     mounted=true;
   }
-  function unmount(){ clearInterval(pollTimer); if(box) box.remove(); mounted=false; code=null; roomCode=null; lastId=0; seenIds={}; polling=false; }
+  function unmount(){ clearInterval(pollTimer); clearTimeout(typingTimer); if(box) box.remove(); mounted=false; code=null; roomCode=null; lastId=0; seenIds={}; polling=false; }
 
   global.ChatRoom={ mount:mount, unmount:unmount, open:open, fold:fold, switchChannel:switchChannel, doInvite:doInvite };
 })(window);
