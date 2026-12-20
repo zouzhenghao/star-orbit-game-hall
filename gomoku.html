@@ -257,7 +257,7 @@
     }
 
     function enterRoom(r, opts) {
-      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name, 'gomoku'); if (window.Bots) Bots.start(); } catch(e){}
       opts=opts||{};
       var cfg=Rules.get('gomoku',r.state);
       N=Number(cfg.size)||15; TURN_MS=cfg.time?cfg.time*1000:0;

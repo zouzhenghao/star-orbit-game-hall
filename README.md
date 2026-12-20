@@ -2,6 +2,16 @@
 
 一个手机/电脑通玩的云端联机小游戏合集：14 款游戏、真人化 AI 陪玩、公共聊天室、AI 好友私聊、实时观战后台。
 
+## 🌐 在线体验
+
+**👉 [立即在线试玩（云端已部署）](https://game-hall-52203.app.workbuddy.host/?sharecode=I2WIQWMLOR)**
+
+> 无需本地部署，点开链接即可和朋友联机、和 AI 陪玩。分享给好友时请保留链接里的 `sharecode` 参数。
+
+[![在线状态](https://img.shields.io/badge/在线体验-云端已部署-brightgreen?style=for-the-badge)](https://game-hall-52203.app.workbuddy.host/?sharecode=I2WIQWMLOR)
+![纯静态站点](https://img.shields.io/badge/架构-纯静态-blue)
+![游戏数量](https://img.shields.io/badge/游戏-14%20款-orange)
+
 ## 🎮 功能
 
 - **14 款游戏**：五子棋、四子棋、中国象棋、黑白棋、斗兽棋、海战棋、你画我猜、谁是卧底、UNO、像素飞鸟、贪吃蛇、俄罗斯方块、2048 等

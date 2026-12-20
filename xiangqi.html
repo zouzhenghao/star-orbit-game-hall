@@ -370,7 +370,7 @@
 
     /* ---------- 房间生命周期 ---------- */
     function enterRoom(r, opts) {
-      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name, 'xiangqi'); if (window.Bots) Bots.start(); } catch(e){}
       opts = opts || {};
       room = r; mySeat = seatOf(r, me.id) || 1; aiMode = !!opts.ai; aiLevel = opts.level || 'normal';
       if (aiMode) mySeat = 1;

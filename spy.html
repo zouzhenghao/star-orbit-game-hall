@@ -315,7 +315,7 @@
     }
 
     function enterRoom(r) {
-      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name, 'spy'); if (window.Bots) Bots.start(); } catch(e){}
       room = r;
       var cfg = Rules.get('spy', r.state);
       DESC_MS = Number(cfg.descTime) * 1000 || 45000;

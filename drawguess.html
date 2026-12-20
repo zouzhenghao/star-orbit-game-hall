@@ -400,7 +400,7 @@
     }
 
     function enterRoom(r) {
-      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name, 'drawguess'); if (window.Bots) Bots.start(); } catch(e){}
       room = r;
       var cfg = Rules.get('drawguess', r.state);
       ROUND_MS = Number(cfg.time) * 1000 || 90000;

@@ -147,6 +147,48 @@
 
   /* ---------------- 决策层：产出结构化动作 ---------------- */
   // 返回 { type, ...payload } 或 null（本轮不行动）
+  /* ---------------- 开局倾向感知：理解真人"想开始"的意图（语义级） ----------------
+   * 不再要求真人精确输入"开始"。分层判断，尽量零成本：
+   *   1) 强信号（本地正则）：明确想玩 → 直接开局
+   *   2) 弱信号（本地正则）：疑问/犹豫/在聊别的 → 先陪聊，不开局
+   *   3) 模糊信号：交给真实 AI 语义判断（低 token，受预算闸门）
+   * 返回 { start:boolean, confidence:number }
+   */
+  Agent.prototype.senseStartTendency = async function(env){
+    if (!env) return { start:false, confidence:0 };
+    // 直接从环境总线读真人最近发言（不依赖上层传入的 chat 快照，避免时序问题）
+    var humanMsgs = [];
+    try{
+      var res = await db.from('chat_messages').select('*').eq('room_code', env.code)
+        .eq('is_bot', false).order('id',{ascending:false}).limit(3);
+      humanMsgs = (res.data||[]).reverse();
+    }catch(e){}
+    if (!humanMsgs.length && env.chat) humanMsgs = env.chat.filter(function(m){ return !m.is_bot; }).slice(-3);
+    if (!humanMsgs.length) return { start:false, confidence:0 };
+    // 只看真人最近 3 句
+    var recent = humanMsgs.slice(-3).map(function(m){ return String(m.text||''); }).join(' / ');
+    var t = recent.toLowerCase();
+
+    // 强信号：明确想开局/下棋/加入
+    var strong = /开始|开局|来一局|来一把|开一局|开整|走起|开干|来玩|想玩|下一局|下一把|快点开始|可以开始|就你和我|单挑|再来|准备|开始吧|动手|落子吧|我先手|你先手|go|start/i.test(t);
+    if (strong) return { start:true, confidence:0.95, reason:'strong' };
+
+    // 弱信号：在提问/犹豫/拒绝/聊别的 → 陪聊，不急开局
+    var weak = /等一下|等等|先聊|等会儿|几岁|你好|你是谁|叫什么|干嘛|什么游戏|规则|怎么玩|不会|算了|不玩|先不|再说|忙|离开|等朋友|人数|几个人/.test(t);
+    if (weak && !strong) return { start:false, confidence:0.8, reason:'weak' };
+
+    // 模糊信号：交给 AI 做语义判断（≤1000 token 预算内）
+    var A = global.AIChat;
+    if (A && A.available() && chance(0.5)){
+      var q = '玩家说：「'+recent.slice(0,60)+'」。他现在是不是明确想开始/进行这局游戏？只答"是"或"否"。';
+      var ans = await A.ask(this.p, q, { game:env.game, situation:'判断是否该自动开局', memoryKey:env.code }).catch(function(){return null;});
+      if (ans && /是|想开始|开始吧|可以/.test(ans)) return { start:true, confidence:0.7, reason:'ai' };
+      if (ans && /否|不想|先不|再等等/.test(ans)) return { start:false, confidence:0.7, reason:'ai' };
+    }
+    // 兜底：真人已在房间里待了一会儿且说过话，轻度倾向开局（避免冷场）
+    return { start: chance(0.35), confidence:0.3, reason:'default' };
+  };
+
   Agent.prototype.decide = async function(env){
     if (!env) return null;
     var st = env.state, me = this.p.id;
@@ -481,6 +523,11 @@
     step: step,
     agentFor: agentFor,
     perceive: function(code, persona){ var a=agentFor(persona); return a?a.perceive(code):null; },
-    decideUndo: function(env, persona){ var a=agentFor(persona); return a?a.decideUndo(env):false; }
+    decideUndo: function(env, persona){ var a=agentFor(persona); return a?a.decideUndo(env):false; },
+    // 感知真人是否有开局倾向（供等待房决策）
+    senseStartTendency: async function(code, persona){
+      var a=agentFor(persona); if(!a) return {start:false,confidence:0};
+      var env=await a.perceive(code); return a.senseStartTendency(env);
+    }
   };
 })(window);

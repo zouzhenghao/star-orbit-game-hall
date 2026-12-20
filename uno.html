@@ -544,7 +544,7 @@
 
     /* ---------- 房间 ---------- */
     function enterRoom(r) {
-      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name, 'uno'); if (window.Bots) Bots.start(); } catch(e){}
       room = r;
       var cfg = Rules.get('uno', r.state);
       TURN_MS = Number(cfg.turnTime) * 1000 || 0;

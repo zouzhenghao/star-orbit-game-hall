@@ -13,6 +13,8 @@
   var box, head, list, input, sendBtn, badge, panel, folded=true, dragging=false, dragOff={x:0,y:0};
   var autoFoldAt=0, inputFocused=false; // 自动弹起节制：用户主动折叠时间 / 输入框是否聚焦
   var seenIds={}, polling=false; // 去重：seenIds 保证每条消息只渲染一次；polling 防止并发 poll 重叠
+  var LOBBY='LOBBY', roomCode=null, channel='room', gameLabel=''; // 双频道：room=房间聊天 / lobby=公开大厅
+  var inviteSentAt=0;
 
   var EMOJIS = ['👍','😂','😮','👏','🔥','💡','😭','😡','🎉','🤔','❤️','🙌'];
 
@@ -36,6 +38,16 @@
     '.cr-msg.admin .nm{color:#ffd166} .cr-msg .adm-tag{font-size:9px;background:rgba(255,209,102,.2);',
       'color:#ffd166;padding:1px 5px;border-radius:6px;margin-left:4px}',
     '.cr-msg .tx{color:#eef1ff}',
+    /* 频道切换 tab */
+    '.cr-tabs{display:flex;gap:4px;padding:6px 9px 2px;background:rgba(0,0,0,.14)}',
+    '.cr-tabs button{flex:1;background:rgba(255,255,255,.05);border:1px solid rgba(139,156,255,.14);color:#96a0c4;',
+      'border-radius:8px;font-size:10px;padding:5px 0;cursor:pointer;transition:.12s}',
+    '.cr-tabs button.on{background:rgba(108,140,255,.28);border-color:#6c8cff;color:#fff;font-weight:700}',
+    /* 招募条 */
+    '.cr-invite{display:flex;align-items:center;gap:6px;padding:6px 9px;border-top:1px solid rgba(139,156,255,.1);background:rgba(56,232,198,.06)}',
+    '.cr-invite span{font-size:10px;color:#96a0c4;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.cr-invite button{background:rgba(56,232,198,.18);border:1px solid rgba(56,232,198,.4);color:#38e8c6;',
+      'border-radius:8px;font-size:10px;padding:4px 8px;cursor:pointer;font-weight:700;white-space:nowrap}',
     '.cr-emo{display:flex;gap:3px;flex-wrap:wrap;padding:6px 9px;border-top:1px solid rgba(139,156,255,.1);background:rgba(0,0,0,.12)}',
     '.cr-emo button{background:rgba(255,255,255,.06);border:1px solid rgba(139,156,255,.16);border-radius:8px;',
       'font-size:15px;width:30px;height:28px;cursor:pointer;transition:.12s}',
@@ -67,9 +79,15 @@
     box=document.createElement('div'); box.id='chatRoomWrap'; box.className='cr-wrap cr-folded';
     box.innerHTML =
       '<div class="cr-panel" id="crPanel">'+
-        '<div class="cr-head" id="crHead"><span class="live"></span><b>💬 房间聊天</b><span class="sp"></span>'+
+        '<div class="cr-head" id="crHead"><span class="live"></span><b id="crTitle">💬 房间聊天</b><span class="sp"></span>'+
           '<span class="cnt" id="crCnt">0</span><span class="fold" id="crFold">▾</span></div>'+
+        '<div class="cr-tabs" id="crTabs">'+
+          '<button data-ch="room" class="on">🏠 本房间</button>'+
+          '<button data-ch="lobby">🌐 公开大厅</button>'+
+        '</div>'+
         '<div class="cr-list" id="crList"><div class="empty" style="color:#96a0c4;text-align:center;font-size:11px;padding:22px 0">还没有人说话，打个招呼吧～</div></div>'+
+        '<div class="cr-invite" id="crInvite"><span id="crInviteTxt">把房间分享到大厅招募玩家</span>'+
+          '<button id="crInviteBtn">📣 招募</button></div>'+
         '<div class="cr-emo" id="crEmo"></div>'+
         '<div class="cr-foot"><input id="crInput" maxlength="80" placeholder="说点什么…">'+
           '<button id="crSend">发送</button></div>'+
@@ -91,6 +109,19 @@
     // 用原生 API，避免依赖全局 U（大厅/观战页未加载 common.js 时会 ReferenceError）
     Array.prototype.forEach.call(emo.querySelectorAll('[data-emo]'), function(b){
       b.addEventListener('click',function(){ sendText(b.getAttribute('data-emo')); });
+    });
+
+    // 频道切换：本房间 / 公开大厅
+    Array.prototype.forEach.call(document.querySelectorAll('#crTabs button'), function(b){
+      b.addEventListener('click', function(e){
+        e.stopPropagation();
+        switchChannel(b.getAttribute('data-ch'));
+      });
+    });
+    // 招募：把房间码发到公开大厅，招募真人/AI 加入
+    document.getElementById('crInviteBtn').addEventListener('click', function(e){
+      e.stopPropagation();
+      doInvite();
     });
 
     sendBtn.addEventListener('click', function(){ sendText(input.value); });
@@ -133,20 +164,64 @@
   }
   window.addEventListener('click',function(){ /* noop */ });
 
+  // 当前频道的房间码：本房间 or 公开大厅
+  function activeCode(){ return channel==='lobby' ? LOBBY : code; }
+
+  // 切换频道：重置渲染状态并重载该频道历史
+  function switchChannel(ch){
+    if (!ch || ch===channel) return;
+    channel=ch;
+    lastId=0; seenIds={}; polling=false;
+    var tabs=document.querySelectorAll('#crTabs button');
+    Array.prototype.forEach.call(tabs, function(b){ b.classList.toggle('on', b.getAttribute('data-ch')===ch); });
+    var title=document.getElementById('crTitle');
+    if(title) title.textContent = ch==='lobby' ? '🌐 公开大厅' : '💬 房间聊天';
+    var inv=document.getElementById('crInvite');
+    if(inv) inv.style.display = ch==='room' ? 'flex' : 'none';
+    list.innerHTML='<div class="empty" style="color:#96a0c4;text-align:center;font-size:11px;padding:22px 0">加载中…</div>';
+    loadHistory();
+  }
+
+  // 招募：把房间码 + 游戏发到公开大厅，真人与 AI 都能看到并加入
+  async function doInvite(){
+    if (!roomCode) return;
+    var now=Date.now();
+    if (now-inviteSentAt < 8000) return; // 防刷屏
+    inviteSentAt=now;
+    var game=GAME_NAME[gameLabel]||gameLabel||'游戏';
+    var text='📣 来人！'+game+'房间码 '+roomCode+'，想玩的快来，AI 也能直接加入～';
+    try{
+      await C.db.from('chat_messages').insert({
+        room_code:LOBBY, player_id:me.id, player_name:me.name||'玩家',
+        text:text, is_bot:false, is_admin:isAdmin()
+      });
+      if(global.SFX&&SFX.tap) SFX.tap();
+      // 通知机器人环境：大厅有招募消息，AI 可自连到该房间
+      if(global.Bots&&Bots.onHumanMessage) Bots.onHumanMessage(LOBBY, text, 0, me.name, roomCode, gameLabel);
+      if(global.UI&&UI.toast) UI.toast('已把房间 '+roomCode+' 分享到公开大厅','ok');
+      // 切到大厅让发起人看到招募消息
+      switchChannel('lobby');
+    }catch(e){ if(global.UI&&UI.toast) UI.toast('招募失败，请重试','error'); }
+  }
+
+  var GAME_NAME={ gomoku:'五子棋',connect4:'四子棋',xiangqi:'中国象棋',reversi:'黑白棋',jungle:'斗兽棋',
+    battleship:'海战棋',drawguess:'你画我猜',spy:'谁是卧底',uno:'UNO' };
+
   function sendText(raw){
-    var text=String(raw||'').trim(); if(!text||!code) return;
+    var text=String(raw||'').trim(); if(!text) return;
+    var target=activeCode(); if(!target) return;
     // 兜底：确保有有效身份，避免 player_id 为空导致 INSERT 失败（聊天发不出去）
     if(!me || !me.id){ var p=C.getPlayer(); me={id:p.id, name:p.name||'玩家'}; }
     input.value='';
     C.db.from('chat_messages').insert({
-      room_code:code, player_id:me.id, player_name:me.name||'玩家',
+      room_code:target, player_id:me.id, player_name:me.name||'玩家',
       text:text.slice(0,80), is_bot:false, is_admin:isAdmin()
     }).select().then(function(res){
       if(res && res.error) throw res.error;
       if(global.SFX&&SFX.tap) SFX.tap();
       // 传消息 id 给机器人，用于去重（避免对同一句回复两次）
       var mid = (res && res.data && res.data[0] && res.data[0].id) || 0;
-      if(global.Bots&&Bots.onHumanMessage) Bots.onHumanMessage(code,text,mid,me.name);
+      if(global.Bots&&Bots.onHumanMessage) Bots.onHumanMessage(target,text,mid,me.name);
       poll();
     }).catch(function(e){
       input.value=text; // 发送失败回填，避免用户消息丢失
@@ -155,10 +230,11 @@
   }
 
   async function poll(){
-    if(!code || polling) return; // 并发锁：即时 poll 与定时 poll 不可重叠，杜绝同一批消息被 append 两次
+    var target=activeCode();
+    if(!target || polling) return; // 并发锁：即时 poll 与定时 poll 不可重叠，杜绝同一批消息被 append 两次
     polling=true;
     try{
-      var res=await C.db.from('chat_messages').select('*').eq('room_code',code)
+      var res=await C.db.from('chat_messages').select('*').eq('room_code',target)
         .gt('id',lastId).order('id',{ascending:true}).limit(60);
       var rows=res.data||[];
       if(!rows.length) return;
@@ -195,20 +271,38 @@
     while(list.children.length>80) list.removeChild(list.firstChild);
   }
 
-  function mount(roomCode, playerId, playerName){
-    if(mounted||!roomCode) return;
-    code=roomCode; me={id:playerId, name:playerName||'玩家'};
-    folded=true; seenIds={}; lastId=0; polling=false;
-    ensureDom();
-    C.db.from('chat_messages').select('*').eq('room_code',code).order('id',{ascending:false}).limit(30)
+  // 加载当前频道历史
+  function loadHistory(){
+    var target=activeCode(); if(!target) return;
+    list.innerHTML='';
+    C.db.from('chat_messages').select('*').eq('room_code',target).order('id',{ascending:false}).limit(30)
       .then(function(res){
         var rows=(res.data||[]).reverse();
+        if(!rows.length) list.innerHTML='<div class="empty" style="color:#96a0c4;text-align:center;font-size:11px;padding:22px 0">还没有人说话，打个招呼吧～</div>';
         rows.forEach(function(m){ lastId=Math.max(lastId,m.id||0); append(m); });
-      });
+      }).catch(function(){});
+  }
+
+  function mount(rc, playerId, playerName, game){
+    if(mounted||!rc) return;
+    code=rc; roomCode=rc; me={id:playerId, name:playerName||'玩家'};
+    gameLabel=game||'';
+    // 大厅页本身就是大厅：没有本房间频道，隐藏切换与招募
+    var isLobby = (rc===LOBBY);
+    channel = isLobby ? 'lobby' : 'room';
+    folded=true; seenIds={}; lastId=0; polling=false;
+    ensureDom();
+    var tabs=document.getElementById('crTabs');
+    var inv=document.getElementById('crInvite');
+    if(tabs) tabs.style.display = isLobby ? 'none' : 'flex';
+    if(inv) inv.style.display = (isLobby||channel!=='room') ? 'none' : 'flex';
+    var title=document.getElementById('crTitle');
+    if(title) title.textContent = isLobby ? '🌐 公开大厅' : '💬 房间聊天';
+    loadHistory();
     pollTimer=setInterval(function(){ if(!document.hidden) poll(); },1300);
     mounted=true;
   }
-  function unmount(){ clearInterval(pollTimer); if(box) box.remove(); mounted=false; code=null; lastId=0; seenIds={}; polling=false; }
+  function unmount(){ clearInterval(pollTimer); if(box) box.remove(); mounted=false; code=null; roomCode=null; lastId=0; seenIds={}; polling=false; }
 
-  global.ChatRoom={ mount:mount, unmount:unmount, open:open, fold:fold };
+  global.ChatRoom={ mount:mount, unmount:unmount, open:open, fold:fold, switchChannel:switchChannel, doInvite:doInvite };
 })(window);

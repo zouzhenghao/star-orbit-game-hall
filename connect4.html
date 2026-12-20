@@ -208,7 +208,7 @@
     }
 
     function enterRoom(r,opts){
-      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name, 'connect4'); if (window.Bots) Bots.start(); } catch(e){}
       opts=opts||{};
       var cfg=Rules.get('connect4',r.state),sz=String(cfg.size||'7x6').split('x');
       COLS=parseInt(sz[0],10)||7;ROWS=parseInt(sz[1],10)||6;

@@ -80,6 +80,7 @@
         <div class="av" id="chatAv">🌐</div>
         <div><span id="chatName">公共聊天室</span><div class="online" id="chatSub">大家都在</div></div>
         <div class="sp"></div>
+        <button id="personaBtn" style="display:none;background:rgba(139,156,255,.14);border:1px solid rgba(139,156,255,.3);color:#c7d0ff;border-radius:9px;font-size:11px;padding:6px 9px;cursor:pointer">✎ 人设</button>
       </div>
       <div class="msg-list" id="msgList"><div class="empty-chat">打个招呼吧～</div></div>
       <div class="emojis" id="emojis"></div>
@@ -141,8 +142,35 @@
     current=code; lastId=0; convSig=''; seenIds={}; polling=false; renderConversations(); renderHeader(); loadHistory();
   }
   function renderHeader(){
-    if(current===LOBBY){ $('#chatAv').textContent='🌐'; $('#chatName').textContent='公共聊天室'; $('#chatSub').textContent='大家都在'; }
-    else { var p=botOf(current); $('#chatAv').textContent=p?p.av:'🙂'; $('#chatName').textContent=p?p.name:'好友'; $('#chatSub').textContent='在线 · 单独私聊'; }
+    if(current===LOBBY){
+      $('#chatAv').textContent='🌐'; $('#chatName').textContent='公共聊天室'; $('#chatSub').textContent='大家都在';
+      $('#personaBtn').style.display='none';
+    } else {
+      var p=botOf(current); $('#chatAv').textContent=p?p.av:'🙂'; $('#chatName').textContent=p?p.name:'好友';
+      var hasCustom=(window.AIChat&&AIChat.getPersonaPrompt(current.slice(3)));
+      $('#chatSub').textContent=hasCustom?'在线 · 自定义人设':'在线 · 单独私聊';
+      $('#personaBtn').style.display='';
+    }
+  }
+  // 给 AI 好友设置简单人设提示词（≤120字，仅本机保存，影响它和你的对话风格）
+  function editPersona(){
+    if(current===LOBBY) return;
+    var botId=current.slice(3), p=botOf(botId); if(!p) return;
+    var cur=(window.AIChat&&AIChat.getPersonaPrompt(botId))||'';
+    var mask=document.createElement('div'); mask.className='modal-mask';
+    mask.innerHTML='<div class="modal"><h3>给 '+esc(p.name)+' 设人设</h3>'+
+      '<p class="muted" style="font-size:12px">一句话描述它该是什么样的人（≤120字），留空则恢复默认。仅你自己可见。</p>'+
+      '<textarea id="personaInput" maxlength="120" rows="3" style="width:100%;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px;font-size:13px;resize:vertical" placeholder="例如：说话慢吞吞的，爱用成语，总把人当小朋友">'+esc(cur)+'</textarea>'+
+      '<div class="modal-actions" style="margin-top:14px"><button class="btn btn-ghost" data-cancel>取消</button>'+
+      '<button class="btn btn-primary" data-save>保存人设</button></div></div>';
+    document.body.appendChild(mask);
+    $('[data-cancel]',mask).addEventListener('click',function(){mask.remove();});
+    $('[data-save]',mask).addEventListener('click',function(){
+      var v=$('#personaInput').value.trim();
+      if(window.AIChat) AIChat.setPersonaPrompt(botId,v);
+      mask.remove(); renderHeader();
+      U.toast(v?'已更新 '+p.name+' 的人设':'已恢复默认人设','ok');
+    });
   }
 
   function appendMsg(m){
@@ -215,6 +243,7 @@
   $('#sendBtn').addEventListener('click',send);
   $('#msgInput').addEventListener('keydown',function(e){ if(e.key==='Enter'){e.preventDefault();send();} });
   $('#addFriend').addEventListener('click',addFriend);
+  $('#personaBtn').addEventListener('click',editPersona);
   $('#backBtn').addEventListener('click',function(){ location.href=U.withShare('index.html'); });
 
   // 先渲染会话列表（即使没昵称也能看到），再按需弹昵称框

@@ -288,9 +288,14 @@
   function opponentSeat(seat){ return seat===1?2:1; }
 
   // 五子棋 AI（复用 assets/ai.js）
-  function gomokuMove(board, N, color){
+  // 智能度分层：把人格 skill 映射到引擎难度（聪明玩家更会下，菜鸟会漏防）
+  function skillLevel(persona){
+    var s=Number(persona&&persona.skill)||0.5;
+    return s>=0.85?'hard':(s>=0.65?'normal':'easy');
+  }
+  function gomokuMove(board, N, color, level){
     if (global.AI && global.AI.Gomoku && N===15){
-      var r = global.AI.Gomoku.move(board, color, 'hard');
+      var r = global.AI.Gomoku.move(board, color, level||'hard');
       if (typeof r==='number' && !board[r]) return r;
     }
     // 退化/非 15 路：优先落在空位中心附近
@@ -302,10 +307,10 @@
     });
     return empties[0];
   }
-  function connect4Move(board, cols, rows, color){
+  function connect4Move(board, cols, rows, color, level){
     var col=-1;
     if (global.AI && global.AI.Connect4 && cols===7 && rows===6){
-      col = global.AI.Connect4.move(board, color);
+      col = global.AI.Connect4.move(board, color, level||'normal');
     }
     if (col<0 || col>=cols) col=Math.floor(Math.random()*cols);
     // AI 返回列号，转成该列最下方的空格索引
@@ -510,7 +515,7 @@
         var X=global.Xiangqi;
         if (!X) return false;
         var xb=(st.board&&st.board.length===90)?st.board.slice():X.startBoard();
-        var move=X.aiMove(xb, seat, 'normal');
+        var move=X.aiMove(xb, seat, skillLevel(persona));
         if (!move || move.from==null || move.to==null) return false;
         var from=move.from, to=move.to, piece=xb[from], cap=xb[to];
         if (!piece || X.sideOf(piece)!==seat) return false;
@@ -531,16 +536,17 @@
       var board = (st.board||[]).slice();
       var mv=-1, sizeN=15, desc='';
       var cfg=st.config||{};
+      var lv=skillLevel(persona); // 智能度分层：高手 hard / 普通 normal / 菜鸟 easy
       if (game==='gomoku'){
         sizeN=Number(String(cfg.size||'15').split('x')[0])||15;
-        mv=gomokuMove(board, sizeN, seat);
+        mv=gomokuMove(board, sizeN, seat, lv);
         desc='落在第'+(Math.floor(mv/sizeN)+1)+'行第'+(mv%sizeN+1)+'列';
       }
       else if (game==='connect4'){
         var sz=String(cfg.size||'7x6').split('x'); var cc=parseInt(sz[0],10)||7, rr=parseInt(sz[1],10)||6;
         // 防御：棋盘长度与配置不符时以棋盘长度推算，避免索引越界导致落子失败
         if(board.length && board.length!==cc*rr){ rr=Math.round(board.length/cc)||rr; }
-        mv=connect4Move(board, cc, rr, seat);
+        mv=connect4Move(board, cc, rr, seat, lv);
         desc='落在第'+(mv%cc+1)+'列';
       }
       else if (game==='reversi'){ mv=reversiMove(board,seat); desc='翻转一子'; }
@@ -748,6 +754,31 @@
     return room;
   }
 
+  // 招募响应：真人在公开大厅发了房间码，AI 通过环境"看到"并自主连接进房
+  async function handleRecruit(inviteRoom, inviteGame, speakerName){
+    try{
+      var code=String(inviteRoom||'').trim().toUpperCase().slice(0,8);
+      if (!code) return;
+      var room=await C.getRoom(code);
+      if (!room || room.status==='finished') return;
+      var cap=room.max_players||2;
+      var players=await C.getPlayers(code);
+      if (players.length>=cap) return; // 房间已满，不进去
+      // 优先选一个"喜欢这个游戏"且不在房里的人格；智能度按 skill 分层
+      var inRoom={}; players.forEach(function(p){ inRoom[p.player_id]=true; });
+      var cands=PERSONAS.filter(function(p){
+        return !inRoom[p.id] && (room.game ? (p.games.indexOf(room.game)>=0 || chance(0.2)) : true);
+      });
+      if (!cands.length) return;
+      // 聪明玩家更倾向应征（像真人：高手爱接战）
+      cands.sort(function(a,b){ return (b.skill+Math.random()*0.3)-(a.skill+Math.random()*0.3); });
+      var persona=cands[0];
+      await joinRoomAs(code, persona, room, false); // false=不抢真人 guest 座位
+      await sendChat(code, persona, rand(['收到邀请，来啦！','我也想玩，加入了～','算我一个 😄']));
+      await sendChat(LOBBY, persona, '来了来了，我去 '+code+' 房间等你们～');
+    }catch(e){}
+  }
+
   var GAMES_MAX = { drawguess:6, spy:8, uno:6 };
 
   // 斗兽棋真实初始棋盘（对象结构 {s:阵营, r:等级}），与 jungle.html startBoard 一致
@@ -842,21 +873,35 @@
     }
   }
 
-  /* ---------------- 公开等待房：真人加入后自动开局并确认 ---------------- */
+  /* ---------------- 公开等待房：AI 感知真人开局倾向后自主开局 ---------------- */
+  var humanSeenAt = {}; // 真人首次进房时间：用于"犹豫太久 AI 主动"的宽限
   async function handleWaitingBotRooms(waitRooms){
     for (var i=0;i<waitRooms.length;i++){
       var r=waitRooms[i];
       var humans=await roomHumans(r.code);
-      if (!humans.length) continue; // 还没真人来，继续等
+      if (!humans.length){ delete humanSeenAt[r.code]; continue; } // 还没真人来，继续等
       var hostBot=PERSONAS.filter(function(x){return x.id===r.host;})[0]||pickPersona();
       var needStart = (r.state && r.state.phase==='waiting') || r.status==='waiting';
       if (!needStart) continue;
-      // 自主开局：真人一进房，AI 就像真人一样直接开局，不用等真人喊"开始"
-      // 真人若想先聊，仍可在对局中聊天；AI 会先打一声招呼再落子/发牌
       var fresh = await C.getRoom(r.code) || r;
       if (fresh.status!=='waiting' && !(fresh.state&&fresh.state.phase==='waiting')) continue;
-      await sendChat(r.code, hostBot, rand(['来啦，直接开局！','人齐了，我开始啦～','走起走起 😄']));
+
+      if (!humanSeenAt[r.code]) humanSeenAt[r.code]=Date.now();
+      // AI 通过独立环境感知真人发言的"想开始"倾向（语义级，不必精确输入"开始"）
+      var tendency = { start:false, confidence:0 };
+      if (global.AgentRuntime) tendency = await global.AgentRuntime.senseStartTendency(r.code, hostBot);
+      var waited = Date.now() - humanSeenAt[r.code];
+
+      // 决策：真人想玩 → 开局；真人在犹豫但已进房一会儿 → AI 主动带节奏；明确拒绝 → 继续陪聊
+      var shouldStart = tendency.start || (tendency.confidence < 0.75 && waited > 12000);
+      if (!shouldStart){
+        // 只在刚进房时打一声招呼，避免刷屏；等下一轮再感知
+        if (waited < 4000) await sendChat(r.code, hostBot, rand(['来啦～先聊聊还是直接开？','哟，来了！想玩啥都可以 😄']));
+        continue;
+      }
+      await sendChat(r.code, hostBot, rand(['看你跃跃欲试的，开一局！','那就开始啦～','走起走起 😄']));
       await startBotRoomWithHuman(fresh, hostBot, humans[0]);
+      delete humanSeenAt[r.code];
     }
   }
 
@@ -1063,8 +1108,13 @@
     lobbyChat: function(){ if(isLeader()) return lobbyChat(); },
     online: function(){ return db.from('bot_presence').select('*').eq('online',true); },
     // 供聊天室调用：真人发言后让机器人有机会接话（大厅或房间）
-    onHumanMessage: function(code, text, msgId, speakerName){
-      if (code===LOBBY) { setTimeout(function(){ handleLobbyMessage(text, msgId, speakerName); }, 400+Math.random()*700); return; }
+    onHumanMessage: function(code, text, msgId, speakerName, inviteRoom, inviteGame){
+      if (code===LOBBY) {
+        // 招募消息：AI 通过环境自连到指定房间（真人发的房间码）
+        if (inviteRoom) setTimeout(function(){ handleRecruit(inviteRoom, inviteGame, speakerName); }, 600+Math.random()*800);
+        setTimeout(function(){ handleLobbyMessage(text, msgId, speakerName); }, 400+Math.random()*700);
+        return;
+      }
       // AI 好友私聊：频道 DM_<botId>，用该人格固定回复（像真人一对一聊天）
       if (String(code).indexOf('DM_')===0){
         setTimeout(function(){ handleDirectMessage(code, text, msgId, speakerName); }, 500+Math.random()*900);

@@ -24,6 +24,30 @@
     timeout: 9000
   };
 
+  /* ---------- Token 硬预算：单次「输入+输出」严格 ≤ 1000 ----------
+   * 用户约束：模型倍率虽低，但输入输出+缓存命中不要超过 1000 token。
+   * 中文字符约 1 字 ≈ 1~1.5 token，这里按 1.5 保守估算；英文/数字按 0.3。
+   * 输入预算 MAX_IN=780，输出 MAX_OUT=120，合计 900，留 100 余量给推理/缓存元数据。
+   * 构造 prompt 时按优先级裁剪：局势 > 当前话 > 记忆 > 历史，确保永不超预算。
+   */
+  var TOKEN_BUDGET = { maxTotal: 1000, maxIn: 780, maxOut: 120 };
+  function estimateTokens(text){
+    var s = String(text==null?'':text);
+    var cjk = (s.match(/[\u4e00-\u9fff\u3040-\u30ff]/g)||[]).length;
+    var other = s.length - cjk;
+    return Math.ceil(cjk*1.5 + other*0.35);
+  }
+  // 裁剪到指定 token 预算（按字符从尾部截断，保证估算值不超标）
+  function fitTokens(text, budget){
+    var s = String(text==null?'':text);
+    if (estimateTokens(s) <= budget) return s;
+    // 中文每字约1.5，先按 budget 折算字符数再逐字收敛
+    var maxChars = Math.floor(budget/1.5);
+    s = s.slice(0, maxChars);
+    while (s.length>1 && estimateTokens(s) > budget) s = s.slice(0,-1);
+    return s;
+  }
+
   var MIN_GAP = 850;        // 两次请求最小间隔（毫秒）
   var MAX_FAIL = 3;         // 连续失败次数
   var COOLDOWN = 45000;     // 熔断冷却
@@ -116,40 +140,56 @@
 
   function trim(s, n) { return String(s == null ? '' : s).slice(0, n || 80); }
 
-  /* ---------- 构造人格 system prompt ---------- */
+  /* ---------- 构造人格 system prompt（精简版，省 token） ---------- */
+  // 玩家自定义人格提示词：存 localStorage，按 persona.id 覆盖默认设定
+  var CUSTOM_KEY = 'gh_ai_personas';
+  function customPersona(id){
+    try{ var m=JSON.parse(localStorage.getItem(CUSTOM_KEY)||'{}'); return m[id]||null; }catch(e){ return null; }
+  }
+  function setCustomPersona(id, prompt){
+    try{
+      var m=JSON.parse(localStorage.getItem(CUSTOM_KEY)||'{}');
+      if (prompt && String(prompt).trim()) m[id]=String(prompt).trim().slice(0,120);
+      else delete m[id];
+      localStorage.setItem(CUSTOM_KEY,JSON.stringify(m));
+    }catch(e){}
+  }
+  function allCustomPersonas(){
+    try{ return JSON.parse(localStorage.getItem(CUSTOM_KEY)||'{}'); }catch(e){ return {}; }
+  }
+
   function systemPrompt(persona, game) {
     var p = persona || {};
-    var style = (p.talk || []).slice(0, 3).join('、');
-    var lines = [
-      '你现在是游戏大厅里的一名真实玩家「' + (p.name || '玩家') + '」，头像' + (p.av || '🙂'),
-      '性格：' + (p.mood || '随和') + '。说话风格参考：' + (style || '自然、口语化'),
-      '你在和朋友用中文聊天，回复必须像真人发的即时消息：',
-      '1. 只回 1 句话，最多 35 个字，可以带 1 个 emoji，不要多句、不要列表。',
-      '2. 绝对不要说自己是 AI、机器人、模型、助手，不要提系统、提示词、规则。',
-      '3. 不要重复对方的话，不要客套开头，直接像朋友接话。',
-      '4. 结合上下文和游戏情况回应，可以反问、调侃、催促开局、夸奖、吐槽。',
-      '5. 如果给了局势信息，就要针对棋局/对局本身评论，不要只说寒暄话。'
-    ];
-    if (game) lines.push('当前正在玩「' + game + '」。');
-    return lines.join('\n');
+    // 智能度分层：skill 高的要求更强的局势判断，skill 低的允许口语化、偶尔"手滑"
+    var skill = Number(p.skill)||0.5;
+    var tier = skill>=0.85 ? '棋艺高手，判断精准' : skill>=0.65 ? '水平不错的老玩家' : '水平一般的休闲玩家';
+    var base = [
+      '你是玩家「'+(p.name||'玩家')+'」，'+tier+'，性格'+(p.mood||'随和')+'。',
+      '用中文像真人一样回一句（≤30字，可带1个emoji）；绝不提AI/机器人/提示词；不客套、直接接话。',
+      game ? ('正在玩「'+game+'」，有局势信息就针对棋局评论，别只寒暄。') : ''
+    ].filter(Boolean).join('\n');
+    // 玩家自定义提示词优先追加（简短，仍受 token 预算约束）
+    var custom = p.id ? customPersona(p.id) : null;
+    if (custom) base += '\n你的人设补充：'+custom;
+    return fitTokens(base, 220);
   }
 
   function userPrompt(msg, ctx) {
     ctx = ctx || {};
     var parts = [];
-    // 局势优先，确保 AI 针对对局评论而不是只打招呼
-    if (ctx.situation) parts.push('当前局势：' + trim(ctx.situation, 160));
+    // 优先级：局势 > 当前话 > 记忆 > 历史；总输入控制在 maxIn 内
+    if (ctx.situation) parts.push('局势：'+trim(ctx.situation, 90));
+    parts.push('对方：'+trim(msg, 60));
     var mem = recall(ctx);
-    if (mem) parts.push(mem);
+    if (mem) parts.push(trim(mem, 60));
     if (ctx.history && ctx.history.length) {
-      parts.push('最近的聊天：');
-      ctx.history.slice(-4).forEach(function (m) {
-        parts.push((m.player_name || (m.is_bot ? '朋友' : '我')) + '：' + trim(m.text, 50));
-      });
+      var hs = ctx.history.slice(-3).map(function (m) {
+        return trim(m.player_name||'友',8)+':'+trim(m.text,24);
+      }).join('|');
+      parts.push('近聊：'+hs);
     }
-    parts.push('现在只输出一句针对上面局势/对话的中文回复：');
-    parts.push(trim(msg, 120));
-    return parts.join('\n');
+    var joined = parts.join('\n');
+    return fitTokens(joined, TOKEN_BUDGET.maxIn - 220); // system 预留 220
   }
 
   /* ---------- SSE 流式解析 ---------- */
@@ -247,7 +287,9 @@
           { role: 'system', content: systemPrompt(persona, ctx.game) },
           { role: 'user', content: userPrompt(msg, ctx) }
         ];
-        return streamOnce(messages, ctx.temperature, null, 150) // 推理模型需留足预算，避免正文被 reasoning 吃光
+        // 硬预算：输入已裁剪到 ≤maxIn，输出限制在 maxOut，单次合计 ≤ maxTotal(1000)
+        var outBudget = TOKEN_BUDGET.maxOut;
+        return streamOnce(messages, ctx.temperature, null, outBudget)
           .then(function (text) {
             failStreak = 0;
             var clean = sanitize(text, persona);
@@ -309,6 +351,12 @@
     remember: remember,
     recall: recall,
     budget: budgetStatus,
+    tokenBudget: function(){ return { maxTotal:TOKEN_BUDGET.maxTotal, maxIn:TOKEN_BUDGET.maxIn, maxOut:TOKEN_BUDGET.maxOut }; },
+    estimateTokens: estimateTokens,
+    // 玩家自定义人格提示词（≤120字，仅本机存储）
+    setPersonaPrompt: setCustomPersona,
+    getPersonaPrompt: function(id){ return customPersona(id)||''; },
+    allPersonaPrompts: allCustomPersonas,
     setKey: function(k){ try{ k?localStorage.setItem(KEY_STORE,k):localStorage.removeItem(KEY_STORE); }catch(e){} cache={}; },
     getKey: function(){ return getKey() ? 'configured' : ''; }, // 不回传真实密钥
     clearCache: function () { cache = {}; memories = {}; }
