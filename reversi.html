@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e1a">
+  <title>黑白棋 · 星轨游戏厅</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .board-wrap { max-width:560px; margin:0 auto; position:relative; }
+    .seat-row { display:flex; gap:10px; max-width:560px; margin:0 auto 12px; }
+    .seat { flex:1; min-width:110px; padding:12px; border-radius:14px; border:1px solid var(--line); text-align:center; background:rgba(255,255,255,.03); }
+    .seat.me { border-color:var(--primary); box-shadow:0 0 0 2px rgba(108,140,255,.2) inset; }
+    .seat.active { border-color:var(--accent); }
+    .seat .who { font-weight:800; font-size:15px; margin-top:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .seat .cnt { font-size:22px; font-weight:900; font-variant-numeric:tabular-nums; margin-top:2px; }
+    .overlay-inline { position:absolute; inset:0; display:grid; place-items:center; background:rgba(8,11,26,.72); border-radius:14px; z-index:6; text-align:center; }
+    .hist { display:flex; gap:4px; flex-wrap:wrap; max-height:64px; overflow-y:auto; }
+    .hist span { font-size:11px; padding:2px 6px; border-radius:6px; background:rgba(255,255,255,.05); font-variant-numeric:tabular-nums; }
+    .hist span.b { color:#9db4ff; } .hist span.w { color:#ffd08a; }
+    .note { text-align:center; font-size:12px; color:var(--muted); margin:8px 0 0; min-height:18px; }
+  </style>
+</head>
+<body>
+  <div class="narrow">
+    <div class="topbar">
+      <div class="brand"><div class="logo">⚪</div><div>黑白棋<small>REVERSI</small></div></div>
+      <button class="icon-btn" id="backBtn" title="返回大厅">⌂</button>
+    </div>
+
+    <div id="lobby">
+      <div class="card center" style="padding:30px 20px">
+        <h2 style="margin:0 0 6px">落子翻面 · 抢占角落</h2>
+        <p class="muted" style="margin:0 0 20px">夹住对方棋子即可翻转，棋子多者获胜。规则简单，变化极多</p>
+        <button class="btn btn-primary btn-block" id="createBtn" style="margin-bottom:10px">＋ 创建房间</button>
+        <button class="btn btn-accent btn-block" id="aiBtn" style="margin-bottom:22px">🤖 挑战 AI（选难度）</button>
+        <div class="label" style="text-align:left">输入房间码加入</div>
+        <div class="row">
+          <input class="input grow" id="joinInput" maxlength="6" placeholder="例如 A7K2M" style="text-transform:uppercase">
+          <button class="btn btn-ghost" id="joinBtn">加入</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="roomView" class="hidden">
+      <div class="card" style="margin-bottom:14px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div><div class="muted tiny">房间码 · 分享给好友</div><div class="room-code" id="roomCode" style="font-size:26px;letter-spacing:5px">-----</div></div>
+          <div class="row row-wrap">
+            <button class="btn btn-ghost btn-sm" id="privacyBtn" title="房主可随时切换公开/私密：公开房间出现在大厅广场，私密房间凭房间码加入">🔒 私密</button>
+            <button class="btn btn-ghost btn-sm" id="copyBtn">复制</button>
+            <button class="btn btn-danger btn-sm" id="quitBtn">离开</button>
+          </div>
+        </div>
+        <div class="row" style="justify-content:space-between;margin-top:8px">
+          <div id="roomStatus" class="muted tiny">等待对手加入…</div>
+          <div id="latencySlot"></div>
+        </div>
+      </div>
+
+      <div class="seat-row">
+        <div class="seat" id="seat1">
+          <div><span class="dot" style="background:#121722;border:1px solid #8892b0"></span><span class="muted tiny">黑棋 · 先手</span><span id="pres1"></span></div>
+          <div class="who" id="seat1Name">等待玩家</div>
+          <div class="cnt" id="cnt1">2</div>
+        </div>
+        <div class="seat" id="seat2">
+          <div><span class="dot" style="background:#f4f6ff"></span><span class="muted tiny">白棋 · 后手</span><span id="pres2"></span></div>
+          <div class="who" id="seat2Name">等待玩家</div>
+          <div class="cnt" id="cnt2">2</div>
+        </div>
+      </div>
+
+      <div class="board-wrap">
+        <canvas id="board" width="600" height="600"></canvas>
+        <div class="overlay-inline hidden" id="resultOverlay">
+          <div>
+            <div style="font-size:46px" id="resultIcon">🏆</div>
+            <h2 id="resultTitle" style="margin:6px 0">你赢了！</h2>
+            <p class="muted" id="resultSub" style="margin:0 0 14px"></p>
+            <div class="row" style="justify-content:center">
+              <button class="btn btn-accent" id="rematchBtn">再来一局</button>
+              <button class="btn btn-ghost" id="closeResultBtn">查看棋盘</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note" id="note"></div>
+
+      <div class="row" style="justify-content:space-between;margin-top:10px">
+        <div id="turnLabel" class="status-pill"><span class="pulse"></span><span>准备中</span></div>
+        <div class="row">
+          <button class="btn btn-ghost btn-sm" id="undoBtn">悔棋</button>
+          <button class="btn btn-danger btn-sm" id="quitBtn2">离开</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px;padding:12px">
+        <div class="muted tiny" style="margin-bottom:6px">着法记录 · 共 <span id="moveCount">0</span> 手</div>
+        <div class="hist" id="hist"><span class="muted">暂无</span></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+  <script src="assets/cloud.js"></script>
+  <script src="assets/audio.js"></script>
+  <script src="assets/common.js"></script>
+  <script src="assets/achievements.js"></script>
+  <script src="assets/rules.js"></script>
+  <script src="assets/realtime.js"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/aichat.js"></script>
+  <script src="assets/bots.js"></script>
+  <script src="assets/chatroom.js"></script>
+  <script>
+  (function () {
+    var C = GameCloud, U = UI, R = Realtime, $ = U.$;
+    var N = 8, DIRS = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+    var me = null, room = null, mySeat = 0, rt = null, busy = false, players = [];
+    var aiMode = false, aiLevel = 'normal';
+    var canvas = $('#board'), ctx = canvas.getContext('2d');
+    var anim = { items: [], t0: 0 };
+
+    function startBoard() {
+      var b = new Array(64).fill(0);
+      b[27] = 2; b[28] = 1; b[35] = 1; b[36] = 2;
+      return b;
+    }
+    function emptyState(extra) {
+      return Object.assign({ board: startBoard(), turn: 1, winner: 0, last: -1, moves: 0,
+        hist: [], undoReq: null, rematchVotes: {}, passNote: '' }, extra || {});
+    }
+    function seatOf(r, pid) {
+      if (!r) return 0;
+      if (r.host === pid) return 1;
+      if (r.guest === pid) return 2;
+      return 0;
+    }
+
+    /* ---------- 规则 ---------- */
+    function flipsOf(b, idx, color) {
+      if (b[idx]) return null;
+      var r = Math.floor(idx / N), c = idx % N, out = [];
+      for (var d = 0; d < 8; d++) {
+        var dr = DIRS[d][0], dc = DIRS[d][1], line = [], rr = r + dr, cc = c + dc;
+        while (rr >= 0 && rr < N && cc >= 0 && cc < N && b[rr * N + cc] === (color === 1 ? 2 : 1)) {
+          line.push(rr * N + cc); rr += dr; cc += dc;
+        }
+        if (line.length && rr >= 0 && rr < N && cc >= 0 && cc < N && b[rr * N + cc] === color) {
+          out = out.concat(line);
+        }
+      }
+      return out.length ? out : null;
+    }
+    function legalMoves(b, color) {
+      var res = [];
+      for (var i = 0; i < 64; i++) { var f = flipsOf(b, i, color); if (f) res.push({ idx: i, flips: f }); }
+      return res;
+    }
+    function count(b, color) { var n = 0; for (var i = 0; i < 64; i++) if (b[i] === color) n++; return n; }
+    function applyMove(st, idx, color) {
+      var b = (st.board || startBoard()).slice();
+      var fl = flipsOf(b, idx, color);
+      if (!fl) return null;
+      b[idx] = color;
+      fl.forEach(function (i) { b[i] = color; });
+      var opp = color === 1 ? 2 : 1;
+      var hist = (st.hist || []).concat([{ i: idx, v: color }]);
+      var next = { board: b, turn: opp, winner: 0, last: idx, moves: (st.moves || 0) + 1,
+        hist: hist, undoReq: null, rematchVotes: st.rematchVotes || {}, passNote: '' };
+      if (!legalMoves(b, opp).length) {
+        if (legalMoves(b, color).length) {
+          next.turn = color;
+          next.passNote = (opp === 1 ? '黑棋' : '白棋') + '无子可下，自动跳过';
+        } else {
+          var c1 = count(b, 1), c2 = count(b, 2);
+          next.winner = c1 > c2 ? 1 : (c2 > c1 ? 2 : 3);
+          next.turn = 0;
+        }
+      }
+      return { state: next, flips: fl };
+    }
+    function boardFromHist(h) {
+      var b = startBoard();
+      (h || []).forEach(function (m) {
+        var fl = flipsOf(b, m.i, m.v);
+        if (!fl) return;
+        b[m.i] = m.v; fl.forEach(function (i) { b[i] = m.v; });
+      });
+      return b;
+    }
+
+    /* ---------- AI ---------- */
+    var WT = [
+      120,-20, 20,  5,  5, 20,-20,120,
+      -20,-40, -5, -5, -5, -5,-40,-20,
+       20, -5, 15,  3,  3, 15, -5, 20,
+        5, -5,  3,  3,  3,  3, -5,  5,
+        5, -5,  3,  3,  3,  3, -5,  5,
+       20, -5, 15,  3,  3, 15, -5, 20,
+      -20,-40, -5, -5, -5, -5,-40,-20,
+      120,-20, 20,  5,  5, 20,-20,120];
+    var deadline = 0, aborted = false;
+    function evaluate(b, color) {
+      var opp = color === 1 ? 2 : 1, s = 0, mine = 0, theirs = 0;
+      for (var i = 0; i < 64; i++) {
+        if (b[i] === color) { s += WT[i]; mine++; }
+        else if (b[i] === opp) { s -= WT[i]; theirs++; }
+      }
+      if (!mine) return -99999;
+      if (!theirs) return 99999;
+      return s + (mine - theirs);
+    }
+    function search(b, color, depth, alpha, beta, root) {
+      if (Date.now() > deadline) { aborted = true; return evaluate(b, root); }
+      var moves = legalMoves(b, color);
+      var opp = color === 1 ? 2 : 1;
+      if (!moves.length) {
+        if (!legalMoves(b, opp).length) {
+          var c1 = count(b, root), c2 = count(b, root === 1 ? 2 : 1);
+          return (c1 - c2) * 1000;
+        }
+        return depth <= 0 ? evaluate(b, root) : search(b, opp, depth - 1, alpha, beta, root);
+      }
+      if (depth <= 0) return evaluate(b, root);
+      moves.sort(function (x, y) { return WT[y.idx] - WT[x.idx]; });
+      var best = color === root ? -Infinity : Infinity;
+      for (var k = 0; k < moves.length; k++) {
+        var nb = b.slice(), m = moves[k];
+        nb[m.idx] = color; m.flips.forEach(function (i) { nb[i] = color; });
+        var v = search(nb, opp, depth - 1, alpha, beta, root);
+        if (aborted) return v;
+        if (color === root) { if (v > best) best = v; if (best > alpha) alpha = best; }
+        else { if (v < best) best = v; if (best < beta) beta = best; }
+        if (alpha >= beta) break;
+      }
+      return best;
+    }
+    function aiMove(board, color, level) {
+      var moves = legalMoves(board, color);
+      if (!moves.length) return -1;
+      if (level === 'easy') {
+        // 轻松档：偶尔乱下，但会抢角
+        var corners = moves.filter(function (m) { return WT[m.idx] > 100; });
+        if (corners.length && Math.random() < 0.7) return corners[Math.floor(Math.random() * corners.length)].idx;
+        return moves[Math.floor(Math.random() * moves.length)].idx;
+      }
+      var depth = level === 'hard' ? 5 : 3;
+      deadline = Date.now() + (level === 'hard' ? 900 : 350);
+      aborted = false;
+      moves.sort(function (x, y) { return WT[y.idx] - WT[x.idx]; });
+      var bestIdx = moves[0].idx, bestVal = -Infinity, opp = color === 1 ? 2 : 1;
+      for (var k = 0; k < moves.length; k++) {
+        var nb = board.slice(), m = moves[k];
+        nb[m.idx] = color; m.flips.forEach(function (i) { nb[i] = color; });
+        var v = search(nb, opp, depth - 1, -Infinity, Infinity, color) + Math.random() * 2;
+        if (aborted) break;
+        if (v > bestVal) { bestVal = v; bestIdx = m.idx; }
+      }
+      return bestIdx;
+    }
+
+    /* ---------- 绘制 ---------- */
+    function cellXY(i) { var s = canvas.width / N; return { x: (i % N) * s + s / 2, y: Math.floor(i / N) * s + s / 2, s: s }; }
+    function disc(x, y, r, color, sx) {
+      ctx.save(); ctx.translate(x, y); ctx.scale(sx == null ? 1 : sx, 1);
+      ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2);
+      var g = ctx.createRadialGradient(-r / 3, -r / 3, r * 0.1, 0, 0, r);
+      if (color === 1) { g.addColorStop(0, '#4b556e'); g.addColorStop(1, '#0b0f1a'); }
+      else { g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#c9d0e2'); }
+      ctx.fillStyle = g; ctx.fill();
+      ctx.restore();
+    }
+    function draw(st, nowTs) {
+      nowTs = nowTs || Date.now();
+      var W = canvas.width, s = W / N, board = st.board || startBoard();
+      ctx.clearRect(0, 0, W, W);
+      var g = ctx.createLinearGradient(0, 0, W, W);
+      g.addColorStop(0, '#1f7a5c'); g.addColorStop(1, '#155e46');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, W);
+      ctx.strokeStyle = 'rgba(0,0,0,.38)'; ctx.lineWidth = 1.5;
+      for (var i = 0; i <= N; i++) {
+        ctx.beginPath(); ctx.moveTo(i * s, 0); ctx.lineTo(i * s, W); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i * s); ctx.lineTo(W, i * s); ctx.stroke();
+      }
+      [[2, 2], [6, 2], [2, 6], [6, 6]].forEach(function (p) {
+        ctx.beginPath(); ctx.arc(p[0] * s, p[1] * s, 4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fill();
+      });
+      var showHints = !st.winner && st.turn === mySeat && (aiMode || (room && room.guest)) && Rules.get('reversi', st).hints !== false;
+      var hints = showHints ? legalMoves(board, st.turn) : [];
+      hints.forEach(function (m) {
+        var p = cellXY(m.idx);
+        ctx.beginPath(); ctx.arc(p.x, p.y, s * 0.13, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(p.x, p.y, s * 0.13 + 3 + Math.sin(nowTs / 260) * 2, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = 2; ctx.stroke();
+      });
+      var animating = anim.items.length && nowTs - anim.t0 < 460;
+      var p = animating ? (nowTs - anim.t0) / 460 : 1;
+      var amap = {};
+      if (animating) anim.items.forEach(function (it) { amap[it.i] = it; });
+      for (var k = 0; k < 64; k++) {
+        if (!board[k]) continue;
+        var pos = cellXY(k), r = s * 0.42, color = board[k], sx = 1;
+        if (amap[k]) {
+          sx = Math.max(0.04, Math.abs(Math.cos(Math.PI * p)));
+          color = p < 0.5 ? amap[k].from : amap[k].to;
+        }
+        disc(pos.x, pos.y, r, color, sx);
+      }
+      if (st.last >= 0) {
+        var lp = cellXY(st.last);
+        ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(lp.x, lp.y, s * 0.14, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (animating) requestAnimationFrame(function () { draw(st); });
+      else if (showHints) setTimeout(function () { if (room && room.state) draw(room.state); }, 120);
+    }
+    function setAnim(fromBoard, toBoard, flips, idx) {
+      anim.items = flips.map(function (i) { return { i: i, from: fromBoard[i], to: toBoard[i] }; });
+      anim.items.push({ i: idx, from: toBoard[idx], to: toBoard[idx] });
+      anim.t0 = Date.now();
+    }
+
+    function renderHist(st) {
+      var h = st.hist || [];
+      $('#moveCount').textContent = st.moves || 0;
+      $('#hist').innerHTML = h.length ? h.map(function (m, i) {
+        return '<span class="' + (m.v === 1 ? 'b' : 'w') + '">' + (i + 1) + '.' +
+          String.fromCharCode(65 + (m.i % N)) + (Math.floor(m.i / N) + 1) + '</span>';
+      }).join('') : '<span class="muted">暂无</span>';
+    }
+
+    function render(r) {
+      room = r;
+      var st = r.state || emptyState();
+      $('#roomCode').textContent = r.code;
+      $('#privacyBtn').textContent = r.is_public ? '🌐 公开' : '🔒 私密';
+      $('#privacyBtn').classList.toggle('btn-accent', !!r.is_public);
+      var s1 = r.host_name || '玩家1', s2 = aiMode ? 'AI 对手' : (r.guest_name || '等待玩家');
+      $('#seat1Name').textContent = s1 + (r.host === me.id ? '（我）' : '');
+      $('#seat2Name').textContent = s2 + (aiMode ? ' · ' + ({ easy: '轻松', normal: '普通', hard: '大师' }[aiLevel]) : (r.guest === me.id ? '（我）' : ''));
+      $('#seat1').classList.toggle('me', r.host === me.id);
+      $('#seat2').classList.toggle('me', r.guest === me.id);
+      $('#seat1').classList.toggle('active', st.turn === 1 && !st.winner);
+      $('#seat2').classList.toggle('active', st.turn === 2 && !st.winner);
+      $('#pres1').innerHTML = '<span class="presence-dot ' + (R.isOnline(players, r.host) ? 'on' : '') + '"></span>';
+      $('#pres2').innerHTML = '<span class="presence-dot ' + (aiMode || R.isOnline(players, r.guest) ? 'on' : '') + '"></span>';
+      var c1 = count(st.board || startBoard(), 1), c2 = count(st.board || startBoard(), 2);
+      $('#cnt1').textContent = c1; $('#cnt2').textContent = c2;
+
+      var ready = aiMode || !!r.guest;
+      $('#roomStatus').textContent=(ready?'对局中':'等待对手加入…')+' · '+Rules.label('reversi',Rules.get('reversi',r.state));
+      $('#note').textContent = st.passNote || '';
+      if (st.winner) {
+        var win = st.winner === mySeat;
+        $('#resultTitle').textContent = aiMode ? (win ? '你赢了 AI！' : (st.winner === 3 ? '平局' : 'AI 获胜'))
+          : (win ? '你赢了！' : (st.winner === 3 ? '平局' : '对手获胜'));
+        $('#resultIcon').textContent = win ? '🏆' : '🤝';
+        $('#resultSub').textContent = '黑 ' + c1 + ' : ' + c2 + ' 白';
+        $('#resultOverlay').classList.remove('hidden');
+        if (!render.announced) {
+          render.announced = true; win ? SFX.win() : SFX.lose();
+          if (window.Ach) Ach.report('reversi', st.winner === 3 ? 'draw' : (win ? 'win' : 'loss'));
+        }
+      } else {
+        render.announced = false;
+        $('#resultOverlay').classList.add('hidden');
+      }
+      var lbl = $('#turnLabel').lastElementChild;
+      var myTurn = st.turn === mySeat;
+      lbl.textContent = !ready ? '等待对手' : (st.winner ? '本局结束' : (myTurn ? '轮到你落子' : '对手思考中…'));
+      $('#turnLabel').classList.toggle('active', myTurn && !st.winner);
+      $('#undoBtn').disabled = !st.moves || !!st.winner;
+      draw(st); renderHist(st);
+    }
+
+    function enterRoom(r, opts) {
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      opts = opts || {};
+      room = r; mySeat = seatOf(r, me.id) || 1; aiMode = !!opts.ai; aiLevel = opts.level || 'normal';
+      if (aiMode) mySeat = 1;
+      $('#lobby').classList.add('hidden'); $('#roomView').classList.remove('hidden');
+      $('#quitBtn').classList.toggle('hidden', aiMode);
+      $('#quitBtn2').textContent = aiMode ? '返回大厅' : '离开房间';
+      if (rt) rt.stop();
+      rt = new R.RealtimeRoom(r.code, {
+        fastMs: 150, slowMs: 1000,
+        onState: function (rr) { room = rr; render(rr); if (aiMode && rr.state.turn === 2 && !rr.state.winner) setTimeout(doAi, 380); },
+        onPlayers: function (pl) { players = pl; if (room) render(room); },
+        onEvent: function () {},
+        onStatus: function (s) {
+          if (s.gone && !aiMode) U.roomGone(rt);
+          if (s.recovered) U.toast('连接已恢复', 'ok');
+        }
+      });
+      rt.setRoomId(r.id);
+      if (!aiMode) {
+        R.attachLatencyBadge(rt, $('#latencySlot'));
+        R.mountEmoteLayer(rt);
+        R.emoteBar(rt, ['😀', '😎', '🔥', '😭', '👍', '🤔']);
+      }
+      rt.start();
+      render.announced = false; render(r);
+    }
+
+    async function play(idx) {
+      if (!room || busy) return;
+      var st = room.state || emptyState();
+      if (st.winner) { U.toast('本局已结束', 'warn'); return; }
+      if (!aiMode && !room.guest) { U.toast('等待对手加入', 'warn'); return; }
+      if (st.turn !== mySeat) { U.toast('还没轮到你', 'warn'); return; }
+      var res = applyMove(st, idx, mySeat);
+      if (!res) { U.toast('这里不能落子', 'warn'); SFX.wrong(); return; }
+      busy = true;
+      try {
+        setAnim(st.board, res.state.board, res.flips, idx);
+        draw(res.state); SFX.place();
+        room = aiMode
+          ? await C.updateRoomState(room.id, res.state, { status: res.winner ? 'finished' : 'playing' })
+          : await rt.write(res.state, { status: res.winner ? 'finished' : 'playing' });
+        render(room);
+        if (res.state.passNote) U.toast(res.state.passNote, 'warn');
+      } catch (e) { U.toast('落子失败', 'error'); render(room); }
+      finally { busy = false; }
+    }
+
+    async function doAi() {
+      if (!aiMode || !room || busy) return;
+      var st = room.state || emptyState();
+      if (st.winner || st.turn !== 2) return;
+      busy = true;
+      try {
+        await new Promise(function (r) { setTimeout(r, 260 + Math.random() * 300); });
+        var idx = aiMove(st.board || startBoard(), 2, aiLevel);
+        if (idx < 0) return;
+        var res = applyMove(st, idx, 2);
+        if (!res) return;
+        setAnim(st.board, res.state.board, res.flips, idx);
+        room = await C.updateRoomState(room.id, res.state, { status: res.winner ? 'finished' : 'playing' });
+        draw(res.state); SFX.place(); render(room);
+      } catch (e) {}
+      finally { busy = false; }
+    }
+
+    canvas.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      if (!room) return;
+      var rect = canvas.getBoundingClientRect(), k = canvas.width / rect.width;
+      var s = canvas.width / N;
+      var c = Math.floor((e.clientX - rect.left) * k / s), r = Math.floor((e.clientY - rect.top) * k / s);
+      if (c < 0 || c >= N || r < 0 || r >= N) return;
+      play(r * N + c);
+    });
+
+    $('#createBtn').addEventListener('click', function () {
+      U.ensureName(function () {
+        Rules.configure('reversi', { title: '黑白棋 · 开局设置' }, async function (res) {
+          try {
+            var st = Rules.withConfig('reversi', emptyState(), res.config);
+            var r = await C.createRoom('reversi', st, { maxPlayers: 2, isPublic: res.isPublic });
+            U.toast('房间已创建', 'ok'); enterRoom(r);
+          } catch (e) { U.toast('创建失败：' + (e.message || e), 'error'); }
+        });
+      });
+    });
+
+    $('#aiBtn').addEventListener('click', function () {
+      U.ensureName(function () {
+        var mask = document.createElement('div'); mask.className = 'modal-mask';
+        mask.innerHTML = '<div class="modal"><h3>选择 AI 难度</h3><p class="muted">对手在本地运算，落子即时响应</p>' +
+          '<div class="modal-actions" style="justify-content:center;flex-wrap:wrap">' +
+          '<button class="btn btn-ghost" data-lv="easy">轻松</button>' +
+          '<button class="btn btn-primary" data-lv="normal">普通</button>' +
+          '<button class="btn btn-ghost" data-lv="hard">大师</button></div></div>';
+        document.body.appendChild(mask);
+        U.$$('[data-lv]', mask).forEach(function (b) {
+          b.addEventListener('click', async function () {
+            mask.remove();
+            try {
+              var lv = b.getAttribute('data-lv');
+              var r = await C.createRoom('reversi', emptyState(), { maxPlayers: 2 });
+              await C.db.from('rooms').update({ guest: 'ai_bot', guest_name: 'AI' }).eq('id', r.id);
+              r = await C.getRoom(r.code);
+              U.toast('AI 对战开始', 'ok'); enterRoom(r, { ai: true, level: lv });
+            } catch (e) { U.toast('创建失败', 'error'); }
+          });
+        });
+      });
+    });
+
+    $('#joinBtn').addEventListener('click', function () {
+      var code = $('#joinInput').value.trim().toUpperCase();
+      if (code.length < 4) { U.toast('请输入房间码', 'warn'); return; }
+      U.ensureName(async function () {
+        try {
+          var r = await C.getRoom(code);
+          if (!r) { U.toast('找不到房间', 'error'); return; }
+          if (r.game !== 'reversi') { U.toast('这不是黑白棋房间', 'warn'); return; }
+          if (r.host === me.id) { U.toast('你是房主，直接进入', 'ok'); enterRoom(r); return; }
+          if (r.guest && r.guest !== me.id) { U.toast('房间已满', 'warn'); return; }
+          await C.joinRoom(code, me); r = await C.getRoom(code);
+          if (!r.guest) { await C.db.from('rooms').update({ guest: me.id, guest_name: me.name }).eq('id', r.id); r = await C.getRoom(code); }
+          U.toast('已加入', 'ok'); enterRoom(r);
+        } catch (e) { U.toast('加入失败：' + (e.message || e), 'error'); }
+      });
+    });
+    $('#joinInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#joinBtn').click(); });
+
+    $('#undoBtn').addEventListener('click', async function () {
+      if (!room || busy) return;
+      var st = room.state || emptyState();
+      if (!st.moves) { U.toast('没有可悔的棋', 'warn'); return; }
+      if (aiMode) {
+        var h = (st.hist || []).slice(0, -2);
+        var nb = boardFromHist(h);
+        var next = Object.assign({}, st, { board: nb, hist: h, moves: h.length, last: h.length ? h[h.length - 1].i : -1,
+          winner: 0, turn: 1, undoReq: null, passNote: '' });
+        room = await C.updateRoomState(room.id, next); render(room); SFX.tap(); U.toast('已悔棋', 'ok'); return;
+      }
+      if (!st.undoReq) {
+        room = await rt.write(Object.assign({}, st, { undoReq: me.id }));
+        rt.emit('undoReq', {});
+        U.toast('已请求悔棋，等待对手同意', 'ok');
+      } else if (st.undoReq !== me.id) {
+        var h2 = (st.hist || []).slice(0, -1);
+        var nb2 = boardFromHist(h2);
+        var turn2 = h2.length ? (h2[h2.length - 1].v === 1 ? 2 : 1) : 1;
+        var next2 = Object.assign({}, st, { board: nb2, hist: h2, moves: h2.length, last: h2.length ? h2[h2.length - 1].i : -1,
+          winner: 0, turn: turn2, undoReq: null, passNote: '' });
+        room = await rt.write(next2); U.toast('同意悔棋', 'ok'); SFX.tap(); render(room);
+      } else U.toast('已请求，等待对手', 'warn');
+    });
+
+    $('#rematchBtn').addEventListener('click', async function () {
+      if (!room || busy) return;
+      var st = emptyState();
+      if (aiMode) { room = await C.updateRoomState(room.id, st, { status: 'playing' }); render(room); SFX.win(); return; }
+      var votes = Object.assign({}, (room.state.rematchVotes || {})); votes[me.id] = true;
+      var others = players.filter(function (p) { return p.player_id !== me.id; });
+      if (others.length && others.every(function (p) { return votes[p.player_id]; })) {
+        room = await rt.write(st, { status: 'playing' }); U.toast('新的一局开始', 'ok');
+      } else {
+        room = await rt.write(Object.assign({}, room.state, { rematchVotes: votes }));
+        U.toast('已准备，等待对手', 'ok');
+      }
+      render(room);
+    });
+    $('#closeResultBtn').addEventListener('click', function () { $('#resultOverlay').classList.add('hidden'); });
+
+    $('#privacyBtn').addEventListener('click', async function () {
+      if (aiMode) return;
+      if (room.host !== me.id) { U.toast('只有房主能修改', 'warn'); return; }
+      await C.setRoomPrivacy(room.id, !room.is_public); room = await C.getRoom(room.code); render(room);
+      U.toast(room.is_public ? '已设为公开' : '已设为私密', 'ok'); SFX.tap();
+    });
+    $('#copyBtn').addEventListener('click', function () {
+      var link = U.roomLink((room ? room.code : ''));
+      if (navigator.clipboard) navigator.clipboard.writeText(link).then(function () { U.toast('链接已复制', 'ok'); });
+      else U.toast('房间码：' + (room ? room.code : ''), 'ok');
+    });
+    function leave() {
+      if (rt) rt.stop();
+      if (!aiMode && room) { C.leaveRoom(room.code, me).catch(function () {}); }
+      if (room && (aiMode || room.host === me.id)) C.deleteRoom(room.id).catch(function () {});
+      location.href = U.withShare('index.html');
+    }
+    $('#quitBtn').addEventListener('click', function () { U.confirmBox('离开房间', '确定离开？', leave); });
+    $('#quitBtn2').addEventListener('click', function () { U.confirmBox('离开', '确定离开？', leave); });
+    U.bindBack('#backBtn', 'index.html');
+
+    me = C.getPlayer();
+    draw(emptyState());
+    // 规则自测接口（仅供本地校验使用，不影响对局）
+    window.__reversi = { startBoard: startBoard, legalMoves: legalMoves, applyMove: applyMove,
+      aiMove: aiMove, count: count, emptyState: emptyState, draw: draw };
+    function checkUrl() {
+      var m = location.search.match(/[?&]room=([A-Za-z0-9]+)/);
+      if (m) { $('#joinInput').value = m[1].toUpperCase(); $('#joinBtn').click(); }
+    }
+    if (!me.name) U.showNameModal(function (n) { C.setPlayerName(n); me = C.getPlayer(); checkUrl(); });
+    else checkUrl();
+  })();
+  </script>
+</body>
+</html>

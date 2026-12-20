@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e1a">
+  <title>海战棋 · 星轨游戏厅</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .boards { display:grid; grid-template-columns:1fr 1fr; gap:12px; max-width:980px; margin:0 auto; }
+    .board-panel { padding:12px; border-radius:16px; border:1px solid var(--line); background:rgba(255,255,255,.03); }
+    .board-panel h3 { margin:0 0 8px; font-size:14px; }
+    .board-panel .sub { font-size:11px; color:var(--muted); margin-bottom:8px; }
+    .board-panel canvas { border-radius:10px; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
+    .seat-row { display:flex; gap:10px; max-width:980px; margin:0 auto 12px; }
+    .seat { flex:1; padding:12px; border-radius:14px; border:1px solid var(--line); text-align:center; background:rgba(255,255,255,.03); }
+    .seat.me { border-color:var(--primary); }
+    .seat.active { border-color:var(--accent); }
+    .seat .who { font-weight:800; margin-top:4px; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .bar { display:flex; gap:7px; flex-wrap:wrap; justify-content:center; margin:12px 0; }
+    .log { max-width:980px; margin:12px auto 0; padding:10px 12px; border-radius:12px; border:1px solid var(--line);
+      background:rgba(255,255,255,.03); font-size:12px; color:var(--muted); min-height:38px; line-height:1.7; }
+    .log b { color:var(--text); }
+    .overlay-inline { position:absolute; inset:0; display:grid; place-items:center; background:rgba(8,11,26,.72);
+      border-radius:16px; z-index:6; text-align:center; }
+    .fleet { display:flex; gap:5px; justify-content:center; flex-wrap:wrap; margin-top:8px; font-size:11px; color:var(--muted); }
+    .fleet span { padding:2px 7px; border-radius:8px; background:rgba(255,255,255,.05); }
+    .fleet span.down { color:#ff9aa4; background:rgba(255,107,122,.14); }
+    @media(max-width:760px){ .boards{ grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand"><div class="logo">🚢</div><div>海战棋<small>BATTLESHIP</small></div></div>
+      <button class="icon-btn" id="backBtn" title="返回大厅">⌂</button>
+    </div>
+
+    <div id="lobby">
+      <div class="card center" style="max-width:560px;margin:0 auto;padding:30px 20px">
+        <h2 style="margin:0 0 6px">部署舰队 · 猎杀敌舰</h2>
+        <p class="muted" style="margin:0 0 20px">5 艘战舰（5/4/3/3/2 格）隐藏布阵，轮流开火。命中可再开一炮，先击沉全部敌舰者获胜</p>
+        <button class="btn btn-primary btn-block" id="createBtn" style="margin-bottom:10px">＋ 创建房间</button>
+        <button class="btn btn-accent btn-block" id="aiBtn" style="margin-bottom:22px">🤖 挑战 AI（选难度）</button>
+        <div class="label" style="text-align:left">输入房间码加入</div>
+        <div class="row">
+          <input class="input grow" id="joinInput" maxlength="6" placeholder="例如 A7K2M" style="text-transform:uppercase">
+          <button class="btn btn-ghost" id="joinBtn">加入</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="roomView" class="hidden">
+      <div class="card" style="max-width:980px;margin:0 auto 12px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div><div class="muted tiny">房间码 · 分享给好友</div><div class="room-code" id="roomCode" style="font-size:24px;letter-spacing:5px">-----</div></div>
+          <div class="row row-wrap">
+            <button class="btn btn-ghost btn-sm" id="privacyBtn" title="房主可随时切换公开/私密：公开房间出现在大厅广场，私密房间凭房间码加入">🔒 私密</button>
+            <button class="btn btn-ghost btn-sm" id="copyBtn">复制</button>
+            <button class="btn btn-danger btn-sm" id="quitBtn">离开</button>
+          </div>
+        </div>
+        <div class="row" style="justify-content:space-between;margin-top:8px">
+          <div id="roomStatus" class="muted tiny">等待对手加入…</div>
+          <div id="latencySlot"></div>
+        </div>
+      </div>
+
+      <div class="seat-row">
+        <div class="seat" id="seat1"><div class="muted tiny">红方 · 先手 <span id="pres1"></span></div><div class="who" id="seat1Name">等待玩家</div></div>
+        <div class="seat" id="seat2"><div class="muted tiny">蓝方 · 后手 <span id="pres2"></span></div><div class="who" id="seat2Name">等待玩家</div></div>
+      </div>
+
+      <div style="position:relative;max-width:980px;margin:0 auto">
+        <div class="boards">
+          <div class="board-panel">
+            <h3>🛳 我方舰队</h3>
+            <div class="sub" id="ownSub">点击左侧战舰，再点海域布阵</div>
+            <canvas id="ownBoard" width="480" height="480"></canvas>
+            <div class="fleet" id="myFleet"></div>
+          </div>
+          <div class="board-panel">
+            <h3>🎯 敌方海域</h3>
+            <div class="sub" id="enemySub">布阵完成后即可开火</div>
+            <div style="position:relative">
+              <canvas id="enemyBoard" width="480" height="480"></canvas>
+              <div class="overlay-inline hidden" id="resultOverlay">
+                <div>
+                  <div style="font-size:44px" id="resultIcon">🏆</div>
+                  <h2 id="resultTitle" style="margin:6px 0">你赢了！</h2>
+                  <p class="muted" id="resultSub" style="margin:0 0 14px"></p>
+                  <div class="row" style="justify-content:center">
+                    <button class="btn btn-accent" id="rematchBtn">再来一局</button>
+                    <button class="btn btn-ghost" id="closeResultBtn">查看棋盘</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="fleet" id="enemyFleet"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bar" id="setupBar">
+        <button class="btn btn-ghost btn-sm" data-ship="5">航母 5</button>
+        <button class="btn btn-ghost btn-sm" data-ship="4">战列 4</button>
+        <button class="btn btn-ghost btn-sm" data-ship="3">巡洋 3</button>
+        <button class="btn btn-ghost btn-sm" data-ship="2">驱逐 2</button>
+        <button class="btn btn-ghost btn-sm" id="rotateBtn">↻ 横放</button>
+        <button class="btn btn-ghost btn-sm" id="autoBtn">🎲 自动布阵</button>
+        <button class="btn btn-primary btn-sm" id="readyBtn" disabled>✓ 准备完成</button>
+      </div>
+      <div class="row" style="justify-content:center;margin-bottom:12px">
+        <div id="turnLabel" class="status-pill"><span class="pulse"></span><span>布置舰队</span></div>
+      </div>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+  <script src="assets/cloud.js"></script>
+  <script src="assets/audio.js"></script>
+  <script src="assets/common.js"></script>
+  <script src="assets/achievements.js"></script>
+  <script src="assets/rules.js"></script>
+  <script src="assets/realtime.js"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/aichat.js"></script>
+  <script src="assets/bots.js"></script>
+  <script src="assets/chatroom.js"></script>
+  <script>
+  (function () {
+    var C = GameCloud, U = UI, R = Realtime, $ = U.$, esc = U.escapeHtml;
+    var N = 10, TOTAL = 17, FLEET = [5, 4, 3, 3, 2], EXTRA = true;
+    var me = null, room = null, mySeat = 0, oppSeat = 0, rt = null, busy = false, players = [];
+    var aiMode = false, aiLevel = 'normal', aiQueue = [];
+    var myLayout = null, enemyLayout = null, selLen = 0, dirH = true, preview = -1;
+    var own = $('#ownBoard'), octx = own.getContext('2d'), foe = $('#enemyBoard'), fctx = foe.getContext('2d');
+    var CS = own.width / N;
+
+    function emptyState(extra) {
+      return Object.assign({ phase: 'setup', turn: 1, ready: {}, shots: { '1': [], '2': [] },
+        hits: { '1': [], '2': [] }, last: null, winner: 0, log: ['布置阶段：放下 5 艘战舰'],
+        moves: 0, rematchVotes: {} }, extra || {});
+    }
+    function seatOf(r, pid) { return r && r.host === pid ? 1 : (r && r.guest === pid ? 2 : 0); }
+    function blank() { return { grid: new Array(100).fill(0), ships: [] }; }
+    function cellsOf(s) {
+      var a = [];
+      for (var i = 0; i < s.len; i++) {
+        var c = s.dir ? s.c : s.c + i, r = s.dir ? s.r + i : s.r;
+        a.push(r * N + c);
+      }
+      return a;
+    }
+    function canPlace(L, c, r, vertical, len) {
+      for (var i = 0; i < len; i++) {
+        var cc = c + (vertical ? 0 : i), rr = r + (vertical ? i : 0);
+        if (cc >= N || rr >= N || cc < 0 || rr < 0) return false;
+        if (L.grid[rr * N + cc]) return false;
+      }
+      return true;
+    }
+    function place(L, c, r, vertical, len) {
+      if (!canPlace(L, c, r, vertical, len)) return null;
+      var ship = { c: c, r: r, dir: vertical ? 1 : 0, len: len };
+      var id = L.ships.length + 1;
+      cellsOf(ship).forEach(function (i) { L.grid[i] = id; });
+      L.ships.push(ship);
+      return ship;
+    }
+    function randomLayout() {
+      var L = blank();
+      FLEET.forEach(function (len) {
+        for (var t = 0; t < 300; t++) {
+          var v = Math.random() < 0.5, c = Math.floor(Math.random() * (v ? N : N - len + 1)),
+            r = Math.floor(Math.random() * (v ? N - len + 1 : N));
+          if (place(L, c, r, v, len)) break;
+        }
+      });
+      return L;
+    }
+    function parseLayout(s) {
+      try {
+        var L = typeof s === 'string' ? JSON.parse(s) : s;
+        if (L && Array.isArray(L.grid) && L.grid.length === 100 && Array.isArray(L.ships)) return L;
+      } catch (e) {}
+      return null;
+    }
+    function sunkCount(L, hits) {
+      if (!L) return 0;
+      var h = hits || [], n = 0;
+      L.ships.forEach(function (s) {
+        var cells = cellsOf(s);
+        if (cells.every(function (i) { return h.indexOf(i) >= 0; })) n++;
+      });
+      return n;
+    }
+
+    /* ---------- 绘制 ---------- */
+    function sea(ctx, W) {
+      var g = ctx.createLinearGradient(0, 0, W, W);
+      g.addColorStop(0, '#123a63'); g.addColorStop(1, '#0a2547');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, W);
+      ctx.strokeStyle = 'rgba(120,190,255,.12)'; ctx.lineWidth = 1;
+      for (var i = 0; i <= N; i++) {
+        ctx.beginPath(); ctx.moveTo(i * CS, 0); ctx.lineTo(i * CS, W); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i * CS); ctx.lineTo(W, i * CS); ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(180,220,255,.45)'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+      for (var c = 0; c < N; c++) ctx.fillText(String.fromCharCode(65 + c), c * CS + 4, 12);
+      for (var r = 0; r < N; r++) ctx.fillText(String(r + 1), 3, r * CS + CS - 5);
+    }
+    function mark(ctx, i, kind) {
+      var x = (i % N) * CS + CS / 2, y = Math.floor(i / N) * CS + CS / 2;
+      if (kind === 'hit') {
+        ctx.fillStyle = 'rgba(255,90,90,.35)'; ctx.beginPath(); ctx.arc(x, y, CS * .42, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ff6b7a'; ctx.font = 'bold ' + (CS * .55) + 'px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('✕', x, y + 1);
+      } else if (kind === 'miss') {
+        ctx.strokeStyle = 'rgba(200,225,255,.7)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, CS * .2, 0, Math.PI * 2); ctx.stroke();
+      } else if (kind === 'sunk') {
+        ctx.fillStyle = 'rgba(255,209,102,.22)'; ctx.fillRect((i % N) * CS + 2, Math.floor(i / N) * CS + 2, CS - 4, CS - 4);
+        ctx.fillStyle = '#ffd166'; ctx.font = 'bold ' + (CS * .5) + 'px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('☠', x, y + 1);
+      }
+    }
+    function drawOwn(st) {
+      var L = myLayout || blank(), incoming = (st && st.shots && st.shots[String(oppSeat)]) || [];
+      sea(octx, own.width);
+      for (var i = 0; i < 100; i++) {
+        if (!L.grid[i]) continue;
+        var x = (i % N) * CS, y = Math.floor(i / N) * CS;
+        octx.fillStyle = '#9fb3d9';
+        octx.fillRect(x + 3, y + 3, CS - 6, CS - 6);
+        octx.strokeStyle = 'rgba(20,40,70,.45)'; octx.lineWidth = 1;
+        octx.strokeRect(x + 3.5, y + 3.5, CS - 7, CS - 7);
+      }
+      incoming.forEach(function (i) { mark(octx, i, L.grid[i] ? 'hit' : 'miss'); });
+      if (preview >= 0 && selLen && st.phase === 'setup') {
+        var c = preview % N, r = Math.floor(preview / N), ok = canPlace(L, c, r, !dirH, selLen);
+        for (var k = 0; k < selLen; k++) {
+          var cc = c + (dirH ? k : 0), rr = r + (dirH ? 0 : k);
+          if (cc >= N || rr >= N) continue;
+          octx.fillStyle = ok ? 'rgba(56,232,198,.35)' : 'rgba(255,107,122,.35)';
+          octx.fillRect(cc * CS + 2, rr * CS + 2, CS - 4, CS - 4);
+        }
+      }
+    }
+    function drawFoe(st) {
+      var shots = (st && st.shots && st.shots[String(mySeat)]) || [];
+      var hits = (st && st.hits && st.hits[String(mySeat)]) || [];
+      var sunkCells = [];
+      if (enemyLayout) {
+        enemyLayout.ships.forEach(function (s) {
+          var cells = cellsOf(s);
+          if (cells.every(function (i) { return hits.indexOf(i) >= 0; })) sunkCells = sunkCells.concat(cells);
+        });
+      }
+      sea(fctx, foe.width);
+      shots.forEach(function (i) {
+        mark(fctx, i, sunkCells.indexOf(i) >= 0 ? 'sunk' : (hits.indexOf(i) >= 0 ? 'hit' : 'miss'));
+      });
+      if (st && st.last) {
+        var i = st.last.idx, x = (i % N) * CS + CS / 2, y = Math.floor(i / N) * CS + CS / 2;
+        fctx.strokeStyle = '#ffd166'; fctx.lineWidth = 2.5;
+        fctx.beginPath(); fctx.arc(x, y, CS * .38, 0, Math.PI * 2); fctx.stroke();
+      }
+    }
+
+    function renderFleets(st) {
+      var hits = (st.hits && st.hits[String(mySeat)]) || [];
+      var total = myLayout ? myLayout.ships.length : 0, down = sunkCount(myLayout, (st.hits && st.hits[String(oppSeat)]) || []);
+      $('#myFleet').innerHTML = myLayout ? myLayout.ships.map(function (s) {
+        var isDown = cellsOf(s).every(function (i) { return ((st.hits && st.hits[String(oppSeat)]) || []).indexOf(i) >= 0; });
+        return '<span class="' + (isDown ? 'down' : '') + '">' + s.len + '格' + (isDown ? ' ☠' : '') + '</span>';
+      }).join('') : '<span>尚未布阵</span>';
+      $('#enemyFleet').innerHTML = enemyLayout ? enemyLayout.ships.map(function (s) {
+        var isDown = cellsOf(s).every(function (i) { return hits.indexOf(i) >= 0; });
+        return '<span class="' + (isDown ? 'down' : '') + '">' + s.len + '格' + (isDown ? ' ☠' : ' ?') + '</span>';
+      }).join('') : '<span>敌方布阵未知</span>';
+    }
+
+    function render(r) {
+      room = r;
+      var st = r.state || emptyState();
+      $('#roomCode').textContent = r.code;
+      $('#privacyBtn').textContent = r.is_public ? '🌐 公开' : '🔒 私密';
+      $('#privacyBtn').classList.toggle('btn-accent', !!r.is_public);
+      $('#seat1Name').textContent = (r.host_name || '玩家1') + (r.host === me.id ? '（我）' : '');
+      $('#seat2Name').textContent = aiMode ? 'AI 对手' : ((r.guest_name || '等待玩家') + (r.guest === me.id ? '（我）' : ''));
+      $('#seat1').classList.toggle('me', r.host === me.id);
+      $('#seat2').classList.toggle('me', r.guest === me.id);
+      $('#pres1').innerHTML = '<span class="presence-dot ' + (R.isOnline(players, r.host) ? 'on' : '') + '"></span>';
+      $('#pres2').innerHTML = '<span class="presence-dot ' + (aiMode || R.isOnline(players, r.guest) ? 'on' : '') + '"></span>';
+      $('#roomStatus').textContent = (aiMode ? 'AI 对战' : (r.guest ? '对战中' : '等待对手加入…')) +
+        ' · ' + Rules.label('battleship', Rules.get('battleship', r.state));
+
+      var readyMine = !!(st.ready && st.ready[String(mySeat)]);
+      var readyOpp = !!(st.ready && st.ready[String(oppSeat)]) || aiMode;
+      $('#setupBar').classList.toggle('hidden', st.phase !== 'setup' || readyMine);
+      var placed = myLayout ? myLayout.ships.length : 0;
+      $('#readyBtn').disabled = placed < FLEET.length || readyMine;
+      $('#ownSub').textContent = st.phase === 'setup' ? ('布阵中 · 已放 ' + placed + '/' + FLEET.length + ' 艘') : '我方舰队 · 红点为敌方炮火';
+      $('#enemySub').textContent = st.phase === 'setup'
+        ? (readyOpp ? '对手已布阵，等你准备' : '等待对手布阵')
+        : (st.turn === mySeat ? '轮到你开火 · 点击海域' : '敌方回合，正在瞄准…');
+      var lbl = $('#turnLabel').lastElementChild;
+      lbl.textContent = st.winner ? '本局结束' : (st.phase === 'setup' ? (readyMine ? '已准备，等待对手' : '布置舰队') :
+        (st.turn === mySeat ? '轮到你开火' : '敌方回合'));
+      $('#turnLabel').classList.toggle('active', st.phase === 'battle' && st.turn === mySeat && !st.winner);
+      $('#log').innerHTML = (st.log || []).slice(-5).map(function (x, i) {
+        return '<div>' + (i === (st.log || []).length - 1 || i === 4 ? '<b>' + esc(x) + '</b>' : esc(x)) + '</div>';
+      }).join('');
+
+      if (st.winner) {
+        var win = st.winner === mySeat;
+        $('#resultTitle').textContent = aiMode ? (win ? '你赢了 AI！' : 'AI 获胜') : (win ? '你赢了！' : '对手获胜');
+        $('#resultIcon').textContent = win ? '🏆' : '💥';
+        $('#resultSub').textContent = '共 ' + st.moves + ' 次炮击';
+        $('#resultOverlay').classList.remove('hidden');
+        if (!render.announced) {
+          render.announced = true; win ? SFX.win() : SFX.lose();
+          if (window.Ach) Ach.report('battleship', win ? 'win' : 'loss');
+        }
+      } else { render.announced = false; $('#resultOverlay').classList.add('hidden'); }
+
+      drawOwn(st); drawFoe(st); renderFleets(st);
+    }
+
+    async function syncEnemy(st) {
+      if (aiMode) { enemyLayout = parseLayout(await C.getSecret(room.code, 'ai_bot')); return; }
+      if (!room || !room.guest) return;
+      var pid = room.guest === me.id ? room.host : room.guest;
+      var raw = await C.getSecret(room.code, pid);
+      enemyLayout = parseLayout(raw);
+    }
+
+    function enterRoom(r, opts) {
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      opts = opts || {};
+      room = r; mySeat = seatOf(r, me.id) || 1; oppSeat = mySeat === 1 ? 2 : 1;
+      var cfg = Rules.get('battleship', r.state);
+      FLEET = cfg.fleet === 'mini' ? [4, 3, 3, 2] : [5, 4, 3, 3, 2];
+      TOTAL = FLEET.reduce(function (a, b) { return a + b; }, 0);
+      EXTRA = cfg.extra !== false;
+      U.$$('[data-ship]').forEach(function (b) {
+        b.style.display = FLEET.indexOf(parseInt(b.getAttribute('data-ship'), 10)) >= 0 ? '' : 'none';
+      });
+      aiMode = !!opts.ai; aiLevel = opts.level || 'normal'; aiQueue = []; selLen = 0; dirH = true;
+      $('#lobby').classList.add('hidden'); $('#roomView').classList.remove('hidden');
+      $('#quitBtn').classList.toggle('hidden', aiMode);
+      if (rt) rt.stop();
+      rt = new R.RealtimeRoom(r.code, {
+        fastMs: 150, slowMs: 1000,
+        onState: function (rr) {
+          room = rr;
+          syncEnemy(rr.state).catch(function () {}).then(function () { render(rr); });
+          if (aiMode && rr.state.phase === 'battle' && rr.state.turn === 2 && !rr.state.winner) setTimeout(aiFire, 520);
+        },
+        onPlayers: function (pl) { players = pl; if (room) render(room); },
+        onEvent: function () {},
+        onStatus: function (s) {
+          if (s.gone && !aiMode) U.roomGone(rt);
+          if (s.recovered) U.toast('连接已恢复', 'ok');
+        }
+      });
+      rt.setRoomId(r.id);
+      if (!aiMode) {
+        R.attachLatencyBadge(rt, $('#latencySlot'));
+        R.mountEmoteLayer(rt);
+        R.emoteBar(rt, ['😀', '😎', '🔥', '😭', '👍', '🤔']);
+      }
+      rt.start();
+      render.announced = false;
+      (async function () {
+        var saved = await C.getSecret(r.code, me.id);
+        myLayout = parseLayout(saved) || blank();
+        if (aiMode) {
+          await C.setWordFor(r.code, 'ai_bot', JSON.stringify(randomLayout()));
+          await syncEnemy(r.state);
+        }
+        render(r);
+      })().catch(function () { myLayout = blank(); render(r); });
+    }
+
+    /* ---------- 布阵 ---------- */
+    U.$$('[data-ship]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        selLen = parseInt(b.getAttribute('data-ship'), 10);
+        U.$$('[data-ship]').forEach(function (x) { x.classList.toggle('btn-accent', x === b); });
+        SFX.tap(); if (room) drawOwn(room.state || emptyState());
+      });
+    });
+    $('#rotateBtn').addEventListener('click', function () {
+      dirH = !dirH; this.textContent = dirH ? '↻ 横放' : '↻ 竖放'; SFX.tap();
+      if (room) drawOwn(room.state || emptyState());
+    });
+    $('#autoBtn').addEventListener('click', function () {
+      myLayout = randomLayout(); preview = -1; SFX.win();
+      U.toast('舰队已自动布好', 'ok'); if (room) render(room);
+    });
+    $('#readyBtn').addEventListener('click', async function () {
+      if (!room || !myLayout || myLayout.ships.length < FLEET.length) { U.toast('还有战舰没放下', 'warn'); return; }
+      var need = {}, got = {};
+      FLEET.forEach(function (len) { need[len] = (need[len] || 0) + 1; });
+      myLayout.ships.forEach(function (s) { got[s.len] = (got[s.len] || 0) + 1; });
+      var ok = Object.keys(need).every(function (k) { return got[k] === need[k]; });
+      if (!ok) { U.toast('舰队需要 ' + FLEET.join('/'), 'warn'); return; }
+      busy = true;
+      try {
+        await C.setWordFor(room.code, me.id, JSON.stringify(myLayout));
+        var st = JSON.parse(JSON.stringify(room.state || emptyState()));
+        st.ready = Object.assign({}, st.ready || {}); st.ready[String(mySeat)] = true;
+        var both = !!st.ready[String(oppSeat)] || aiMode;
+        if (both) {
+          st.phase = 'battle'; st.turn = 1;
+          st.log = (st.log || []).concat(['双方舰队就位，战斗开始！']);
+          room = await rt.write(st, { status: 'playing' });
+        } else {
+          st.log = (st.log || []).concat(['你已布阵完成，等待对手…']);
+          room = await rt.write(st);
+        }
+        U.toast(both ? '战斗开始！' : '已准备', 'ok'); SFX.correct(); render(room);
+      } catch (e) { U.toast('准备失败：' + (e.message || e), 'error'); }
+      finally { busy = false; }
+    });
+
+    own.addEventListener('pointermove', function (e) {
+      if (!room || room.state.phase !== 'setup' || !selLen) return;
+      var rect = own.getBoundingClientRect();
+      var c = Math.floor((e.clientX - rect.left) * CS / rect.width), r = Math.floor((e.clientY - rect.top) * CS / rect.height);
+      var idx = r * N + c;
+      if (idx !== preview && c >= 0 && c < N && r >= 0 && r < N) { preview = idx; drawOwn(room.state); }
+    });
+    own.addEventListener('pointerdown', function (e) {
+      if (!room || busy || room.state.phase !== 'setup') return;
+      var rect = own.getBoundingClientRect();
+      var c = Math.floor((e.clientX - rect.left) * CS / rect.width), r = Math.floor((e.clientY - rect.top) * CS / rect.height);
+      if (c < 0 || c >= N || r < 0 || r >= N) return;
+      if (!selLen) { U.toast('先选一艘战舰', 'warn'); return; }
+      if (myLayout.ships.filter(function (s) { return s.len === selLen; }).length >= (selLen === 3 ? 2 : 1)) {
+        U.toast('这种战舰已经放好了', 'warn'); return;
+      }
+      if (!place(myLayout, c, r, !dirH, selLen)) { U.toast('这里放不下', 'warn'); SFX.wrong(); return; }
+      preview = -1; SFX.place(); render(room);
+    });
+
+    /* ---------- 开火 ---------- */
+    function appendLog(st, text) {
+      st.log = (st.log || []).concat([text]).slice(-12);
+    }
+    async function fire(idx, by) {
+      if (!room || busy) return;
+      var st = room.state || emptyState();
+      if (st.phase !== 'battle' || st.winner || st.turn !== by) return;
+      var key = String(by), shots = (st.shots[key] || []).slice();
+      if (shots.indexOf(idx) >= 0) { if (!aiMode) U.toast('这里打过了', 'warn'); return; }
+      var grid = enemyLayout && enemyLayout.grid;
+      if (!grid) { if (!aiMode) U.toast('舰队数据同步中，稍等', 'warn'); return; }
+      var hit = !!grid[idx], hits = (st.hits[key] || []).slice();
+      if (hit) hits.push(idx);
+      shots.push(idx);
+      var who = by === mySeat ? '你' : (aiMode ? 'AI' : '对手');
+      var msg = who + ' 攻击 ' + String.fromCharCode(65 + idx % N) + (Math.floor(idx / N) + 1) + ' · ' + (hit ? '命中！' : '未命中');
+      var sunk = hit && enemyLayout ? enemyLayout.ships.filter(function (s) {
+        return cellsOf(s).indexOf(idx) >= 0 && cellsOf(s).every(function (i) { return hits.indexOf(i) >= 0; });
+      }).length : 0;
+      if (sunk) msg += ' 击沉一艘！';
+      var winner = hits.length >= TOTAL ? by : 0;
+      if (winner) msg += ' ' + who + ' 获胜';
+      var next = Object.assign({}, st, {
+        shots: Object.assign({}, st.shots, {}), hits: Object.assign({}, st.hits, {}),
+        turns: (st.turns || 0) + 1, moves: (st.moves || 0) + 1,
+        last: { by: by, idx: idx, hit: hit }, winner: winner,
+        turn: winner ? 0 : ((EXTRA && hit) ? by : (by === 1 ? 2 : 1)),
+        phase: winner ? 'over' : 'battle'
+      });
+      next.shots[key] = shots; next.hits[key] = hits;
+      appendLog(next, msg);
+      busy = true;
+      try {
+        room = await rt.write(next, { status: winner ? 'finished' : 'playing' });
+        if (!aiMode) { hit ? SFX.hit() : SFX.place(); if (sunk) setTimeout(function () { SFX.score(); }, 180); }
+      } catch (e) { U.toast('开火失败', 'error'); }
+      finally { busy = false; }
+    }
+    foe.addEventListener('pointerdown', function (e) {
+      if (!room || busy) return;
+      var st = room.state || emptyState();
+      if (st.phase !== 'battle') { U.toast('先完成布阵', 'warn'); return; }
+      if (st.winner) { U.toast('本局已结束', 'warn'); return; }
+      if (st.turn !== mySeat) { U.toast('还没轮到你', 'warn'); return; }
+      if (!aiMode && !room.guest) { U.toast('等待对手加入', 'warn'); return; }
+      var rect = foe.getBoundingClientRect();
+      var c = Math.floor((e.clientX - rect.left) * CS / rect.width), r = Math.floor((e.clientY - rect.top) * CS / rect.height);
+      if (c < 0 || c >= N || r < 0 || r >= N) return;
+      fire(r * N + c, mySeat);
+    });
+
+    function aiFire() {
+      if (!aiMode || !room || busy) return;
+      var st = room.state || emptyState();
+      if (st.phase !== 'battle' || st.winner || st.turn !== 2) return;
+      var shots = st.shots['2'] || [], idx = -1;
+      // 大师档：命中后优先搜索相邻格
+      if (aiLevel !== 'easy' && aiQueue.length) {
+        while (aiQueue.length) { var p = aiQueue.shift(); if (shots.indexOf(p) < 0) { idx = p; break; } }
+      }
+      if (idx < 0) {
+        var free = [];
+        for (var i = 0; i < 100; i++) if (shots.indexOf(i) < 0) free.push(i);
+        if (!free.length) return;
+        if (aiLevel === 'easy') idx = free[Math.floor(Math.random() * free.length)];
+        else {
+          var hits = st.hits['2'] || [];
+          if (hits.length) {
+            var last = hits[hits.length - 1], c = last % N, r = Math.floor(last / N);
+            [[0,-1],[0,1],[-1,0],[1,0]].forEach(function (d) {
+              var nc = c + d[0], nr = r + d[1];
+              if (nc >= 0 && nc < N && nr >= 0 && nr < N) aiQueue.push(nr * N + nc);
+            });
+            var near = aiQueue.filter(function (p) { return shots.indexOf(p) < 0; });
+            if (near.length) idx = near[Math.floor(Math.random() * near.length)];
+          }
+          if (idx < 0) idx = free[Math.floor(Math.random() * free.length)];
+        }
+      }
+      fire(idx, 2);
+    }
+
+    /* ---------- 房间操作 ---------- */
+    $('#createBtn').addEventListener('click', function () {
+      U.ensureName(function () {
+        Rules.configure('battleship', { title: '海战棋 · 开局设置' }, async function (res) {
+          try {
+            var st = Rules.withConfig('battleship', emptyState(), res.config);
+            var r = await C.createRoom('battleship', st, { maxPlayers: 2, isPublic: res.isPublic });
+            U.toast('房间已创建', 'ok'); enterRoom(r);
+          } catch (e) { U.toast('创建失败：' + (e.message || e), 'error'); }
+        });
+      });
+    });
+    $('#aiBtn').addEventListener('click', function () {
+      U.ensureName(function () {
+        var mask = document.createElement('div'); mask.className = 'modal-mask';
+        mask.innerHTML = '<div class="modal"><h3>选择 AI 难度</h3><p class="muted">AI 会布阵并自动开火，命中后会自动搜索相邻格</p>' +
+          '<div class="modal-actions" style="justify-content:center;flex-wrap:wrap">' +
+          '<button class="btn btn-ghost" data-lv="easy">轻松</button>' +
+          '<button class="btn btn-primary" data-lv="normal">普通</button>' +
+          '<button class="btn btn-ghost" data-lv="hard">大师</button></div></div>';
+        document.body.appendChild(mask);
+        U.$$('[data-lv]', mask).forEach(function (b) {
+          b.addEventListener('click', async function () {
+            mask.remove();
+            try {
+              var lv = b.getAttribute('data-lv');
+              var r = await C.createRoom('battleship', emptyState(), { maxPlayers: 2 });
+              await C.db.from('rooms').update({ guest: 'ai_bot', guest_name: 'AI' }).eq('id', r.id);
+              r = await C.getRoom(r.code);
+              U.toast('AI 对战开始', 'ok'); enterRoom(r, { ai: true, level: lv });
+            } catch (e) { U.toast('创建失败', 'error'); }
+          });
+        });
+      });
+    });
+    $('#joinBtn').addEventListener('click', function () {
+      var code = $('#joinInput').value.trim().toUpperCase();
+      if (code.length < 4) { U.toast('请输入房间码', 'warn'); return; }
+      U.ensureName(async function () {
+        try {
+          var r = await C.getRoom(code);
+          if (!r) { U.toast('找不到房间', 'error'); return; }
+          if (r.game !== 'battleship') { U.toast('这不是海战棋房间', 'warn'); return; }
+          if (r.host === me.id) { U.toast('你是房主，直接进入', 'ok'); enterRoom(r); return; }
+          if (r.guest && r.guest !== me.id) { U.toast('房间已满', 'warn'); return; }
+          await C.joinRoom(code, me); r = await C.getRoom(code);
+          if (!r.guest) { await C.db.from('rooms').update({ guest: me.id, guest_name: me.name }).eq('id', r.id); r = await C.getRoom(code); }
+          U.toast('已加入', 'ok'); enterRoom(r);
+        } catch (e) { U.toast('加入失败：' + (e.message || e), 'error'); }
+      });
+    });
+    $('#joinInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#joinBtn').click(); });
+    $('#privacyBtn').addEventListener('click', async function () {
+      if (aiMode || !room) return;
+      if (room.host !== me.id) { U.toast('只有房主能修改', 'warn'); return; }
+      await C.setRoomPrivacy(room.id, !room.is_public);
+      room = await C.getRoom(room.code); render(room);
+      U.toast(room.is_public ? '已设为公开，会出现在大厅广场' : '已设为私密，仅凭房间码加入', 'ok'); SFX.tap();
+    });
+    $('#copyBtn').addEventListener('click', function () {
+      var link = U.roomLink((room ? room.code : ''));
+      if (navigator.clipboard) navigator.clipboard.writeText(link).then(function () { U.toast('链接已复制', 'ok'); });
+      else U.toast('房间码：' + (room ? room.code : ''), 'ok');
+    });
+    $('#rematchBtn').addEventListener('click', async function () {
+      if (!room || busy) return;
+      var st = emptyState();
+      if (aiMode) {
+        await C.setWordFor(room.code, 'ai_bot', JSON.stringify(randomLayout()));
+        room = await C.updateRoomState(room.id, st, { status: 'playing' });
+        myLayout = blank(); enemyLayout = parseLayout(await C.getSecret(room.code, 'ai_bot'));
+        render(room); SFX.win(); return;
+      }
+      var votes = Object.assign({}, (room.state.rematchVotes || {})); votes[me.id] = true;
+      var others = players.filter(function (p) { return p.player_id !== me.id; });
+      if (others.length && others.every(function (p) { return votes[p.player_id]; })) {
+        room = await rt.write(st, { status: 'playing' }); myLayout = blank();
+        U.toast('新的一局开始', 'ok');
+      } else {
+        room = await rt.write(Object.assign({}, room.state, { rematchVotes: votes }));
+        U.toast('已准备，等待对手', 'ok');
+      }
+      render(room);
+    });
+    $('#closeResultBtn').addEventListener('click', function () { $('#resultOverlay').classList.add('hidden'); });
+    function leave() {
+      if (rt) rt.stop();
+      if (!aiMode && room) C.leaveRoom(room.code, me).catch(function () {});
+      if (room && (aiMode || room.host === me.id)) C.deleteRoom(room.id).catch(function () {});
+      location.href = U.withShare('index.html');
+    }
+    $('#quitBtn').addEventListener('click', function () { U.confirmBox('离开房间', '确定离开？', leave); });
+    U.bindBack('#backBtn', 'index.html');
+
+    me = C.getPlayer();
+    U.$$('[data-ship]').forEach(function (x) { x.classList.remove('btn-accent'); });
+    drawOwn(emptyState()); drawFoe(emptyState());
+    window.__battleship = { blank: blank, randomLayout: randomLayout, place: place, canPlace: canPlace,
+      cellsOf: cellsOf, emptyState: emptyState, parseLayout: parseLayout, TOTAL: TOTAL,
+      setLayout: function (L) { myLayout = L; }, drawOwn: drawOwn, drawFoe: drawFoe };
+    function checkUrl() {
+      var m = location.search.match(/[?&]room=([A-Za-z0-9]+)/);
+      if (m) { $('#joinInput').value = m[1].toUpperCase(); $('#joinBtn').click(); }
+    }
+    if (!me.name) U.showNameModal(function (n) { C.setPlayerName(n); me = C.getPlayer(); checkUrl(); });
+    else checkUrl();
+  })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+# 含真实密钥的本地配置，绝不推送到公开仓库
+assets/config.js
+
+# 临时测试文件 / 图片
+_test*.js
+_test*.png
+*.png.tmp
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# 依赖
+node_modules/

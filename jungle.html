@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e1a">
+  <title>斗兽棋 · 星轨游戏厅</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .board-wrap { max-width:460px; margin:0 auto; position:relative; }
+    .seat-row { display:flex; gap:10px; max-width:460px; margin:0 auto 12px; }
+    .seat { flex:1; min-width:110px; padding:12px; border-radius:14px; border:1px solid var(--line); text-align:center; background:rgba(255,255,255,.03); }
+    .seat.me { border-color:var(--primary); box-shadow:0 0 0 2px rgba(108,140,255,.2) inset; }
+    .seat.active { border-color:var(--accent); }
+    .seat .who { font-weight:800; font-size:15px; margin-top:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .seat .cnt { font-size:13px; color:var(--muted); margin-top:2px; }
+    .overlay-inline { position:absolute; inset:0; display:grid; place-items:center; background:rgba(8,11,26,.72); border-radius:14px; z-index:6; text-align:center; }
+    .hist { display:flex; gap:4px; flex-wrap:wrap; max-height:64px; overflow-y:auto; }
+    .hist span { font-size:11px; padding:2px 6px; border-radius:6px; background:rgba(255,255,255,.05); font-variant-numeric:tabular-nums; }
+    .hist span.b { color:#ff9aa4; } .hist span.w { color:#9db4ff; }
+    .rules { font-size:12px; color:var(--muted); line-height:1.7; }
+    .rules b { color:var(--text); }
+  </style>
+</head>
+<body>
+  <div class="narrow">
+    <div class="topbar">
+      <div class="brand"><div class="logo">🦁</div><div>斗兽棋<small>JUNGLE</small></div></div>
+      <button class="icon-btn" id="backBtn" title="返回大厅">⌂</button>
+    </div>
+
+    <div id="lobby">
+      <div class="card center" style="padding:30px 20px">
+        <h2 style="margin:0 0 6px">弱肉强食 · 抢占兽穴</h2>
+        <p class="muted" style="margin:0 0 20px">象 &gt; 狮 &gt; 虎 &gt; 豹 &gt; 狼 &gt; 狗 &gt; 猫 &gt; 鼠，鼠能吃象。走进对方兽穴即获胜</p>
+        <button class="btn btn-primary btn-block" id="createBtn" style="margin-bottom:10px">＋ 创建房间</button>
+        <button class="btn btn-accent btn-block" id="aiBtn" style="margin-bottom:22px">🤖 挑战 AI（选难度）</button>
+        <div class="label" style="text-align:left">输入房间码加入</div>
+        <div class="row">
+          <input class="input grow" id="joinInput" maxlength="6" placeholder="例如 A7K2M" style="text-transform:uppercase">
+          <button class="btn btn-ghost" id="joinBtn">加入</button>
+        </div>
+        <div class="rules" style="text-align:left;margin-top:18px">
+          <b>规则速览：</b>每次走一格（鼠可入水）；狮虎可直线跳过小河，但河里有鼠就跳不了；<br>
+          走进<b>对方陷阱</b>的棋子会被任意敌子吃掉；鼠在水里只有鼠能吃，鼠还能吃象。
+        </div>
+      </div>
+    </div>
+
+    <div id="roomView" class="hidden">
+      <div class="card" style="margin-bottom:14px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div><div class="muted tiny">房间码 · 分享给好友</div><div class="room-code" id="roomCode" style="font-size:26px;letter-spacing:5px">-----</div></div>
+          <div class="row row-wrap">
+            <button class="btn btn-ghost btn-sm" id="privacyBtn" title="房主可随时切换公开/私密：公开房间出现在大厅广场，私密房间凭房间码加入">🔒 私密</button>
+            <button class="btn btn-ghost btn-sm" id="copyBtn">复制</button>
+            <button class="btn btn-danger btn-sm" id="quitBtn">离开</button>
+          </div>
+        </div>
+        <div class="row" style="justify-content:space-between;margin-top:8px">
+          <div id="roomStatus" class="muted tiny">等待对手加入…</div>
+          <div id="latencySlot"></div>
+        </div>
+      </div>
+
+      <div class="seat-row">
+        <div class="seat" id="seat1">
+          <div><span class="dot" style="background:#e5484d"></span><span class="muted tiny">红方 · 先手</span><span id="pres1"></span></div>
+          <div class="who" id="seat1Name">等待玩家</div>
+          <div class="cnt" id="cnt1"></div>
+        </div>
+        <div class="seat" id="seat2">
+          <div><span class="dot" style="background:#4c6ef5"></span><span class="muted tiny">蓝方 · 后手</span><span id="pres2"></span></div>
+          <div class="who" id="seat2Name">等待玩家</div>
+          <div class="cnt" id="cnt2"></div>
+        </div>
+      </div>
+
+      <div class="board-wrap">
+        <canvas id="board" width="560" height="720"></canvas>
+        <div class="overlay-inline hidden" id="resultOverlay">
+          <div>
+            <div style="font-size:46px" id="resultIcon">🏆</div>
+            <h2 id="resultTitle" style="margin:6px 0">你赢了！</h2>
+            <p class="muted" id="resultSub" style="margin:0 0 14px"></p>
+            <div class="row" style="justify-content:center">
+              <button class="btn btn-accent" id="rematchBtn">再来一局</button>
+              <button class="btn btn-ghost" id="closeResultBtn">查看棋盘</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row" style="justify-content:space-between;margin-top:12px">
+        <div id="turnLabel" class="status-pill"><span class="pulse"></span><span>准备中</span></div>
+        <div class="row">
+          <button class="btn btn-ghost btn-sm" id="undoBtn">悔棋</button>
+          <button class="btn btn-danger btn-sm" id="quitBtn2">离开</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px;padding:12px">
+        <div class="muted tiny" style="margin-bottom:6px">着法记录 · 共 <span id="moveCount">0</span> 手</div>
+        <div class="hist" id="hist"><span class="muted">暂无</span></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+  <script src="assets/cloud.js"></script>
+  <script src="assets/audio.js"></script>
+  <script src="assets/common.js"></script>
+  <script src="assets/achievements.js"></script>
+  <script src="assets/rules.js"></script>
+  <script src="assets/realtime.js"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/aichat.js"></script>
+  <script src="assets/bots.js"></script>
+  <script src="assets/chatroom.js"></script>
+  <script>
+  (function () {
+    var C = GameCloud, U = UI, R = Realtime, $ = U.$;
+    var W = 7, H = 9, CH = ['鼠', '猫', '狗', '狼', '豹', '虎', '狮', '象'];
+    var me = null, room = null, mySeat = 0, rt = null, busy = false, players = [];
+    var aiMode = false, aiLevel = 'normal', sel = -1;
+    var canvas = $('#board'), ctx = canvas.getContext('2d');
+    var CS = canvas.width / W;
+
+    function ix(c, r) { return r * W + c; }
+    function inRiver(c, r) { return r >= 3 && r <= 5 && (c === 1 || c === 2 || c === 4 || c === 5); }
+    function isDen(c, r) { return c === 3 && (r === 0 || r === 8); }
+    function isTrap(c, r) { return (r === 0 && (c === 2 || c === 4)) || (r === 1 && c === 3) || (r === 8 && (c === 2 || c === 4)) || (r === 7 && c === 3); }
+    function trapOwner(c, r) { return r <= 1 ? 2 : 1; }
+    function ownDen(c, r, s) { return c === 3 && (s === 1 ? r === 8 : r === 0); }
+    function enemyDen(c, r, s) { return c === 3 && (s === 1 ? r === 0 : r === 8); }
+
+    function startBoard() {
+      var b = new Array(W * H).fill(null);
+      function put(c, r, s, rk) { b[ix(c, r)] = { s: s, r: rk }; }
+      // 蓝方（上方）
+      put(0, 0, 2, 7); put(6, 0, 2, 6);
+      put(1, 1, 2, 3); put(5, 1, 2, 2);
+      put(0, 2, 2, 1); put(2, 2, 2, 5); put(4, 2, 2, 4); put(6, 2, 2, 8);
+      // 红方（下方）
+      put(0, 8, 1, 7); put(6, 8, 1, 6);
+      put(1, 7, 1, 3); put(5, 7, 1, 2);
+      put(0, 6, 1, 1); put(2, 6, 1, 5); put(4, 6, 1, 4); put(6, 6, 1, 8);
+      return b;
+    }
+    function emptyState(extra) {
+      return Object.assign({ board: startBoard(), turn: 1, winner: 0, last: null, moves: 0,
+        hist: [], undoReq: null, rematchVotes: {}, winHow: '' }, extra || {});
+    }
+    function seatOf(r, pid) {
+      if (!r) return 0;
+      if (r.host === pid) return 1;
+      if (r.guest === pid) return 2;
+      return 0;
+    }
+
+    /* ---------- 规则 ---------- */
+    function canCapture(a, d, aPos, dPos) {
+      var ac = aPos % W, ar = Math.floor(aPos / W), dc = dPos % W, dr = Math.floor(dPos / W);
+      var aWater = inRiver(ac, ar), dWater = inRiver(dc, dr);
+      if (dWater && a.r !== 1) return false;      // 水里的子只有鼠能吃
+      if (aWater && !dWater) return false;        // 水里的鼠不能上岸吃子
+      var defRank = d.r;
+      if (isTrap(dc, dr) && trapOwner(dc, dr) === a.s) defRank = 0; // 敌方陷阱里的子视为 0 级
+      if (a.r === 1 && defRank === 8) return true; // 鼠吃象
+      if (a.r === 8 && defRank === 1) return false; // 象不能吃鼠
+      return a.r >= defRank;
+    }
+    function movesOf(b, pos) {
+      var p = b[pos];
+      if (!p) return [];
+      var c = pos % W, r = Math.floor(pos / W), out = [];
+      var dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+      for (var i = 0; i < 4; i++) {
+        var nc = c + dirs[i][0], nr = r + dirs[i][1];
+        if (nc < 0 || nc >= W || nr < 0 || nr >= H) continue;
+        // 狮虎跳河
+        if (inRiver(nc, nr) && (p.r === 6 || p.r === 7)) {
+          var cc = nc, rr = nr, blocked = false;
+          while (cc >= 0 && cc < W && rr >= 0 && rr < H && inRiver(cc, rr)) {
+            if (b[ix(cc, rr)]) { blocked = true; break; }
+            cc += dirs[i][0]; rr += dirs[i][1];
+          }
+          if (blocked || cc < 0 || cc >= W || rr < 0 || rr >= H) continue;
+          var jp = ix(cc, rr), jt = b[jp];
+          if (!jt) out.push(jp);
+          else if (jt.s !== p.s && canCapture(p, jt, pos, jp)) out.push(jp);
+          continue;
+        }
+        if (inRiver(nc, nr) && p.r !== 1) continue;   // 只有鼠能下水
+        if (ownDen(nc, nr, p.s)) continue;            // 不能进己方兽穴
+        var np = ix(nc, nr), t = b[np];
+        if (!t) out.push(np);
+        else if (t.s !== p.s && canCapture(p, t, pos, np)) out.push(np);
+      }
+      return out;
+    }
+    function allMoves(b, s) {
+      var res = [];
+      for (var i = 0; i < b.length; i++) {
+        if (b[i] && b[i].s === s) {
+          var ms = movesOf(b, i);
+          for (var k = 0; k < ms.length; k++) res.push({ f: i, t: ms[k] });
+        }
+      }
+      return res;
+    }
+    function pieceCount(b, s) { var n = 0; for (var i = 0; i < b.length; i++) if (b[i] && b[i].s === s) n++; return n; }
+    function applyMove(st, f, t, s) {
+      var b = (st.board || startBoard()).slice();
+      var p = b[f];
+      if (!p || p.s !== s) return null;
+      b[t] = p; b[f] = null;
+      var opp = s === 1 ? 2 : 1;
+      var hist = (st.hist || []).concat([{ f: f, t: t, v: s }]);
+      var next = { board: b, turn: opp, winner: 0, last: { f: f, t: t }, moves: (st.moves || 0) + 1,
+        hist: hist, undoReq: null, rematchVotes: st.rematchVotes || {}, winHow: '' };
+      var tc = t % W, tr = Math.floor(t / W);
+      if (enemyDen(tc, tr, s)) { next.winner = s; next.winHow = '成功占领兽穴'; }
+      else if (!pieceCount(b, opp)) { next.winner = s; next.winHow = '吃光了对方棋子'; }
+      else if (!allMoves(b, opp).length) { next.winner = s; next.winHow = '对方无子可动'; }
+      if (next.winner) next.turn = 0;
+      return next;
+    }
+    function boardFromHist(h) {
+      var b = startBoard();
+      (h || []).forEach(function (m) {
+        if (b[m.f] && b[m.f].s === m.v) { b[m.t] = b[m.f]; b[m.f] = null; }
+      });
+      return b;
+    }
+
+    /* ---------- AI ---------- */
+    var deadline = 0, aborted = false;
+    function evaluate(b, side) {
+      var opp = side === 1 ? 2 : 1, s = 0;
+      var denR = side === 1 ? 0 : 8;
+      for (var i = 0; i < b.length; i++) {
+        var p = b[i];
+        if (!p) continue;
+        var c = i % W, r = Math.floor(i / W);
+        var val = (p.r === 1 ? 5 : p.r) * 10;
+        var dist = Math.abs(c - 3) + Math.abs(r - denR);
+        var sc = val + (10 - dist) * 1.2;
+        s += p.s === side ? sc : -sc;
+      }
+      return s;
+    }
+    function search(b, side, depth, alpha, beta, root) {
+      if (Date.now() > deadline) { aborted = true; return evaluate(b, root); }
+      var moves = allMoves(b, side);
+      var opp = side === 1 ? 2 : 1;
+      if (!moves.length) return side === root ? -99999 : 99999;
+      if (depth <= 0) return evaluate(b, root);
+      var best = side === root ? -Infinity : Infinity;
+      for (var k = 0; k < moves.length; k++) {
+        var nb = b.slice(), m = moves[k];
+        nb[m.t] = nb[m.f]; nb[m.f] = null;
+        var v = search(nb, opp, depth - 1, alpha, beta, root);
+        if (aborted) return v;
+        if (side === root) { if (v > best) best = v; if (best > alpha) alpha = best; }
+        else { if (v < best) best = v; if (best < beta) beta = best; }
+        if (alpha >= beta) break;
+      }
+      return best;
+    }
+    function aiPick(b, side, level) {
+      var moves = allMoves(b, side);
+      if (!moves.length) return null;
+      if (level === 'easy') return moves[Math.floor(Math.random() * moves.length)];
+      var depth = level === 'hard' ? 3 : 2;
+      deadline = Date.now() + (level === 'hard' ? 800 : 300);
+      aborted = false;
+      var opp = side === 1 ? 2 : 1, best = moves[0], bestVal = -Infinity;
+      for (var k = 0; k < moves.length; k++) {
+        var nb = b.slice(), m = moves[k];
+        nb[m.t] = nb[m.f]; nb[m.f] = null;
+        var v = search(nb, opp, depth - 1, -Infinity, Infinity, side) + Math.random() * 3;
+        if (aborted) break;
+        if (v > bestVal) { bestVal = v; best = m; }
+      }
+      return best;
+    }
+
+    /* ---------- 绘制 ---------- */
+    function cellCenter(i) { return { x: (i % W) * CS + CS / 2, y: Math.floor(i / W) * CS + CS / 2 }; }
+    function draw(st) {
+      var board = st.board || startBoard();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (var r = 0; r < H; r++) {
+        for (var c = 0; c < W; c++) {
+          var x = c * CS, y = r * CS;
+          if (inRiver(c, r)) ctx.fillStyle = (c + r) % 2 ? '#3b8fd6' : '#3585c9';
+          else ctx.fillStyle = (c + r) % 2 ? '#d9b871' : '#cfa95f';
+          ctx.fillRect(x, y, CS, CS);
+          if (isDen(c, r)) {
+            ctx.fillStyle = r === 8 ? 'rgba(229,72,77,.28)' : 'rgba(76,110,245,.28)';
+            ctx.fillRect(x, y, CS, CS);
+            ctx.fillStyle = 'rgba(60,35,5,.75)'; ctx.font = 'bold ' + (CS * 0.42) + 'px sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText('穴', x + CS / 2, y + CS / 2);
+          } else if (isTrap(c, r)) {
+            ctx.fillStyle = 'rgba(0,0,0,.13)'; ctx.fillRect(x, y, CS, CS);
+            ctx.fillStyle = 'rgba(60,35,5,.6)'; ctx.font = 'bold ' + (CS * 0.3) + 'px sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText('陷', x + CS / 2, y + CS / 2);
+          }
+        }
+      }
+      ctx.strokeStyle = 'rgba(60,35,5,.45)'; ctx.lineWidth = 1.5;
+      for (var i = 0; i <= W; i++) { ctx.beginPath(); ctx.moveTo(i * CS, 0); ctx.lineTo(i * CS, canvas.height); ctx.stroke(); }
+      for (var j = 0; j <= H; j++) { ctx.beginPath(); ctx.moveTo(0, j * CS); ctx.lineTo(canvas.width, j * CS); ctx.stroke(); }
+
+      if (st.last) {
+        [st.last.f, st.last.t].forEach(function (p) {
+          var q = cellCenter(p);
+          ctx.fillStyle = 'rgba(255,209,102,.42)';
+          ctx.fillRect((p % W) * CS + 2, Math.floor(p / W) * CS + 2, CS - 4, CS - 4);
+        });
+      }
+      if (sel >= 0) {
+        var sq = cellCenter(sel);
+        ctx.strokeStyle = '#38e8c6'; ctx.lineWidth = 4;
+        ctx.strokeRect((sel % W) * CS + 3, Math.floor(sel / W) * CS + 3, CS - 6, CS - 6);
+        var ms = movesOf(board, sel);
+        ms.forEach(function (t) {
+          var q = cellCenter(t);
+          ctx.beginPath(); ctx.arc(q.x, q.y, CS * 0.16, 0, Math.PI * 2);
+          ctx.fillStyle = board[t] ? 'rgba(255,107,122,.9)' : 'rgba(56,232,198,.85)';
+          ctx.fill();
+        });
+      }
+      for (var k = 0; k < board.length; k++) {
+        var p = board[k];
+        if (!p) continue;
+        var pos = cellCenter(k), rad = CS * 0.39;
+        ctx.save();
+        ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
+        var g = ctx.createRadialGradient(pos.x - rad / 3, pos.y - rad / 3, rad * 0.1, pos.x, pos.y, rad);
+        if (p.s === 1) { g.addColorStop(0, '#ff8a8f'); g.addColorStop(1, '#c92a2a'); }
+        else { g.addColorStop(0, '#8ea6ff'); g.addColorStop(1, '#2b46c0'); }
+        ctx.beginPath(); ctx.arc(pos.x, pos.y, rad, 0, Math.PI * 2);
+        ctx.fillStyle = g; ctx.fill();
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(pos.x, pos.y, rad, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = 'bold ' + (CS * 0.42) + 'px sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(CH[p.r - 1], pos.x, pos.y + 1);
+      }
+    }
+
+    function renderHist(st) {
+      var h = st.hist || [];
+      $('#moveCount').textContent = st.moves || 0;
+      $('#hist').innerHTML = h.length ? h.map(function (m, i) {
+        return '<span class="' + (m.v === 1 ? 'b' : 'w') + '">' + (i + 1) + '.' +
+          String.fromCharCode(65 + (m.f % W)) + (Math.floor(m.f / W) + 1) + '→' +
+          String.fromCharCode(65 + (m.t % W)) + (Math.floor(m.t / W) + 1) + '</span>';
+      }).join('') : '<span class="muted">暂无</span>';
+    }
+
+    function render(r) {
+      room = r;
+      var st = r.state || emptyState();
+      $('#roomCode').textContent = r.code;
+      $('#privacyBtn').textContent = r.is_public ? '🌐 公开' : '🔒 私密';
+      $('#privacyBtn').classList.toggle('btn-accent', !!r.is_public);
+      var s1 = r.host_name || '玩家1', s2 = aiMode ? 'AI 对手' : (r.guest_name || '等待玩家');
+      $('#seat1Name').textContent = s1 + (r.host === me.id ? '（我）' : '');
+      $('#seat2Name').textContent = s2 + (aiMode ? ' · ' + ({ easy: '轻松', normal: '普通', hard: '大师' }[aiLevel]) : (r.guest === me.id ? '（我）' : ''));
+      $('#seat1').classList.toggle('me', r.host === me.id);
+      $('#seat2').classList.toggle('me', r.guest === me.id);
+      $('#seat1').classList.toggle('active', st.turn === 1 && !st.winner);
+      $('#seat2').classList.toggle('active', st.turn === 2 && !st.winner);
+      $('#pres1').innerHTML = '<span class="presence-dot ' + (R.isOnline(players, r.host) ? 'on' : '') + '"></span>';
+      $('#pres2').innerHTML = '<span class="presence-dot ' + (aiMode || R.isOnline(players, r.guest) ? 'on' : '') + '"></span>';
+      $('#cnt1').textContent = '剩 ' + pieceCount(st.board || startBoard(), 1) + ' 子';
+      $('#cnt2').textContent = '剩 ' + pieceCount(st.board || startBoard(), 2) + ' 子';
+
+      var ready = aiMode || !!r.guest;
+      $('#roomStatus').textContent=(ready?'对局中':'等待对手加入…')+' · '+Rules.label('jungle',Rules.get('jungle',r.state));
+      if (st.winner) {
+        var win = st.winner === mySeat;
+        $('#resultTitle').textContent = aiMode ? (win ? '你赢了 AI！' : 'AI 获胜') : (win ? '你赢了！' : '对手获胜');
+        $('#resultIcon').textContent = win ? '🏆' : '💥';
+        $('#resultSub').textContent = (st.winHow || '') + ' · 共 ' + st.moves + ' 手';
+        $('#resultOverlay').classList.remove('hidden');
+        if (!render.announced) {
+          render.announced = true; win ? SFX.win() : SFX.lose();
+          if (window.Ach) Ach.report('jungle', win ? 'win' : 'loss');
+        }
+      } else {
+        render.announced = false;
+        $('#resultOverlay').classList.add('hidden');
+      }
+      var lbl = $('#turnLabel').lastElementChild;
+      var myTurn = st.turn === mySeat;
+      lbl.textContent = !ready ? '等待对手' : (st.winner ? '本局结束' : (myTurn ? (sel >= 0 ? '选择目标格' : '轮到你走子') : '对手思考中…'));
+      $('#turnLabel').classList.toggle('active', myTurn && !st.winner);
+      $('#undoBtn').disabled = !st.moves || !!st.winner;
+      draw(st); renderHist(st);
+    }
+
+    function enterRoom(r, opts) {
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      opts = opts || {};
+      room = r; mySeat = seatOf(r, me.id) || 1; aiMode = !!opts.ai; aiLevel = opts.level || 'normal';
+      if (aiMode) mySeat = 1;
+      sel = -1;
+      $('#lobby').classList.add('hidden'); $('#roomView').classList.remove('hidden');
+      $('#quitBtn').classList.toggle('hidden', aiMode);
+      $('#quitBtn2').textContent = aiMode ? '返回大厅' : '离开房间';
+      if (rt) rt.stop();
+      rt = new R.RealtimeRoom(r.code, {
+        fastMs: 150, slowMs: 1000,
+        onState: function (rr) { room = rr; sel = -1; render(rr); if (aiMode && rr.state.turn === 2 && !rr.state.winner) setTimeout(doAi, 380); },
+        onPlayers: function (pl) { players = pl; if (room) render(room); },
+        onEvent: function () {},
+        onStatus: function (s) {
+          if (s.gone && !aiMode) U.roomGone(rt);
+          if (s.recovered) U.toast('连接已恢复', 'ok');
+        }
+      });
+      rt.setRoomId(r.id);
+      if (!aiMode) {
+        R.attachLatencyBadge(rt, $('#latencySlot'));
+        R.mountEmoteLayer(rt);
+        R.emoteBar(rt, ['😀', '😎', '🔥', '😭', '👍', '🤔']);
+      }
+      rt.start();
+      render.announced = false; render(r);
+    }
+
+    async function play(f, t) {
+      if (!room || busy) return;
+      var st = room.state || emptyState();
+      if (st.winner) { U.toast('本局已结束', 'warn'); return; }
+      if (!aiMode && !room.guest) { U.toast('等待对手加入', 'warn'); return; }
+      if (st.turn !== mySeat) { U.toast('还没轮到你', 'warn'); return; }
+      var next = applyMove(st, f, t, mySeat);
+      if (!next) { U.toast('这一步不合法', 'warn'); return; }
+      busy = true; sel = -1;
+      try {
+        draw(next); SFX.place();
+        room = aiMode
+          ? await C.updateRoomState(room.id, next, { status: next.winner ? 'finished' : 'playing' })
+          : await rt.write(next, { status: next.winner ? 'finished' : 'playing' });
+        render(room);
+      } catch (e) { U.toast('走子失败', 'error'); render(room); }
+      finally { busy = false; }
+    }
+
+    async function doAi() {
+      if (!aiMode || !room || busy) return;
+      var st = room.state || emptyState();
+      if (st.winner || st.turn !== 2) return;
+      busy = true;
+      try {
+        await new Promise(function (r) { setTimeout(r, 260 + Math.random() * 300); });
+        var mv = aiPick(st.board || startBoard(), 2, aiLevel);
+        if (!mv) return;
+        var next = applyMove(st, mv.f, mv.t, 2);
+        if (!next) return;
+        room = await C.updateRoomState(room.id, next, { status: next.winner ? 'finished' : 'playing' });
+        draw(next); SFX.place(); render(room);
+      } catch (e) {}
+      finally { busy = false; }
+    }
+
+    canvas.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      if (!room) return;
+      var st = room.state || emptyState();
+      var rect = canvas.getBoundingClientRect(), kx = canvas.width / rect.width, ky = canvas.height / rect.height;
+      var c = Math.floor((e.clientX - rect.left) * kx / CS), r = Math.floor((e.clientY - rect.top) * ky / CS);
+      if (c < 0 || c >= W || r < 0 || r >= H) return;
+      var p = ix(c, r), board = st.board || startBoard();
+      if (st.winner) return;
+      if (!aiMode && !room.guest) { U.toast('等待对手加入', 'warn'); return; }
+      if (st.turn !== mySeat) { U.toast('还没轮到你', 'warn'); return; }
+      if (sel >= 0 && movesOf(board, sel).indexOf(p) >= 0) { play(sel, p); return; }
+      if (board[p] && board[p].s === mySeat) {
+        if (movesOf(board, p).length) { sel = p; SFX.tap(); } else U.toast('这个棋子动不了', 'warn');
+      } else sel = -1;
+      draw(st);
+      var lbl = $('#turnLabel').lastElementChild;
+      lbl.textContent = sel >= 0 ? '选择目标格' : '轮到你走子';
+    });
+
+    $('#createBtn').addEventListener('click', function () {
+      U.ensureName(function () {
+        Rules.configure('jungle', { title: '斗兽棋 · 开局设置' }, async function (res) {
+          try {
+            var st = Rules.withConfig('jungle', emptyState(), res.config);
+            var r = await C.createRoom('jungle', st, { maxPlayers: 2, isPublic: res.isPublic });
+            U.toast('房间已创建', 'ok'); enterRoom(r);
+          } catch (e) { U.toast('创建失败：' + (e.message || e), 'error'); }
+        });
+      });
+    });
+
+    $('#aiBtn').addEventListener('click', function () {
+      U.ensureName(function () {
+        var mask = document.createElement('div'); mask.className = 'modal-mask';
+        mask.innerHTML = '<div class="modal"><h3>选择 AI 难度</h3><p class="muted">对手在本地运算，走子即时响应</p>' +
+          '<div class="modal-actions" style="justify-content:center;flex-wrap:wrap">' +
+          '<button class="btn btn-ghost" data-lv="easy">轻松</button>' +
+          '<button class="btn btn-primary" data-lv="normal">普通</button>' +
+          '<button class="btn btn-ghost" data-lv="hard">大师</button></div></div>';
+        document.body.appendChild(mask);
+        U.$$('[data-lv]', mask).forEach(function (b) {
+          b.addEventListener('click', async function () {
+            mask.remove();
+            try {
+              var lv = b.getAttribute('data-lv');
+              var r = await C.createRoom('jungle', emptyState(), { maxPlayers: 2 });
+              await C.db.from('rooms').update({ guest: 'ai_bot', guest_name: 'AI' }).eq('id', r.id);
+              r = await C.getRoom(r.code);
+              U.toast('AI 对战开始', 'ok'); enterRoom(r, { ai: true, level: lv });
+            } catch (e) { U.toast('创建失败', 'error'); }
+          });
+        });
+      });
+    });
+
+    $('#joinBtn').addEventListener('click', function () {
+      var code = $('#joinInput').value.trim().toUpperCase();
+      if (code.length < 4) { U.toast('请输入房间码', 'warn'); return; }
+      U.ensureName(async function () {
+        try {
+          var r = await C.getRoom(code);
+          if (!r) { U.toast('找不到房间', 'error'); return; }
+          if (r.game !== 'jungle') { U.toast('这不是斗兽棋房间', 'warn'); return; }
+          if (r.host === me.id) { U.toast('你是房主，直接进入', 'ok'); enterRoom(r); return; }
+          if (r.guest && r.guest !== me.id) { U.toast('房间已满', 'warn'); return; }
+          await C.joinRoom(code, me); r = await C.getRoom(code);
+          if (!r.guest) { await C.db.from('rooms').update({ guest: me.id, guest_name: me.name }).eq('id', r.id); r = await C.getRoom(code); }
+          U.toast('已加入', 'ok'); enterRoom(r);
+        } catch (e) { U.toast('加入失败：' + (e.message || e), 'error'); }
+      });
+    });
+    $('#joinInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#joinBtn').click(); });
+
+    $('#undoBtn').addEventListener('click', async function () {
+      if (!room || busy) return;
+      var st = room.state || emptyState();
+      if (!st.moves) { U.toast('没有可悔的棋', 'warn'); return; }
+      if (aiMode) {
+        var h = (st.hist || []).slice(0, -2);
+        var nb = boardFromHist(h);
+        var next = Object.assign({}, st, { board: nb, hist: h, moves: h.length, last: h.length ? { f: h[h.length - 1].f, t: h[h.length - 1].t } : null,
+          winner: 0, turn: 1, undoReq: null, winHow: '' });
+        room = await C.updateRoomState(room.id, next); render(room); SFX.tap(); U.toast('已悔棋', 'ok'); return;
+      }
+      if (!st.undoReq) {
+        room = await rt.write(Object.assign({}, st, { undoReq: me.id }));
+        rt.emit('undoReq', {});
+        U.toast('已请求悔棋，等待对手同意', 'ok');
+      } else if (st.undoReq !== me.id) {
+        var h2 = (st.hist || []).slice(0, -1);
+        var nb2 = boardFromHist(h2);
+        var turn2 = h2.length ? (h2[h2.length - 1].v === 1 ? 2 : 1) : 1;
+        var next2 = Object.assign({}, st, { board: nb2, hist: h2, moves: h2.length, last: h2.length ? { f: h2[h2.length - 1].f, t: h2[h2.length - 1].t } : null,
+          winner: 0, turn: turn2, undoReq: null, winHow: '' });
+        room = await rt.write(next2); U.toast('同意悔棋', 'ok'); SFX.tap(); render(room);
+      } else U.toast('已请求，等待对手', 'warn');
+    });
+
+    $('#rematchBtn').addEventListener('click', async function () {
+      if (!room || busy) return;
+      var st = emptyState();
+      if (aiMode) { room = await C.updateRoomState(room.id, st, { status: 'playing' }); render(room); SFX.win(); return; }
+      var votes = Object.assign({}, (room.state.rematchVotes || {})); votes[me.id] = true;
+      var others = players.filter(function (p) { return p.player_id !== me.id; });
+      if (others.length && others.every(function (p) { return votes[p.player_id]; })) {
+        room = await rt.write(st, { status: 'playing' }); U.toast('新的一局开始', 'ok');
+      } else {
+        room = await rt.write(Object.assign({}, room.state, { rematchVotes: votes }));
+        U.toast('已准备，等待对手', 'ok');
+      }
+      render(room);
+    });
+    $('#closeResultBtn').addEventListener('click', function () { $('#resultOverlay').classList.add('hidden'); });
+
+    $('#privacyBtn').addEventListener('click', async function () {
+      if (aiMode) return;
+      if (room.host !== me.id) { U.toast('只有房主能修改', 'warn'); return; }
+      await C.setRoomPrivacy(room.id, !room.is_public); room = await C.getRoom(room.code); render(room);
+      U.toast(room.is_public ? '已设为公开' : '已设为私密', 'ok'); SFX.tap();
+    });
+    $('#copyBtn').addEventListener('click', function () {
+      var link = U.roomLink((room ? room.code : ''));
+      if (navigator.clipboard) navigator.clipboard.writeText(link).then(function () { U.toast('链接已复制', 'ok'); });
+      else U.toast('房间码：' + (room ? room.code : ''), 'ok');
+    });
+    function leave() {
+      if (rt) rt.stop();
+      if (!aiMode && room) { C.leaveRoom(room.code, me).catch(function () {}); }
+      if (room && (aiMode || room.host === me.id)) C.deleteRoom(room.id).catch(function () {});
+      location.href = U.withShare('index.html');
+    }
+    $('#quitBtn').addEventListener('click', function () { U.confirmBox('离开房间', '确定离开？', leave); });
+    $('#quitBtn2').addEventListener('click', function () { U.confirmBox('离开', '确定离开？', leave); });
+    U.bindBack('#backBtn', 'index.html');
+
+    me = C.getPlayer();
+    draw(emptyState());
+    // 规则自测接口（仅供本地校验使用，不影响对局）
+    window.__jungle = { startBoard: startBoard, movesOf: movesOf, allMoves: allMoves,
+      applyMove: applyMove, aiPick: aiPick, emptyState: emptyState, pieceCount: pieceCount, draw: draw };
+    function checkUrl() {
+      var m = location.search.match(/[?&]room=([A-Za-z0-9]+)/);
+      if (m) { $('#joinInput').value = m[1].toUpperCase(); $('#joinBtn').click(); }
+    }
+    if (!me.name) U.showNameModal(function (n) { C.setPlayerName(n); me = C.getPlayer(); checkUrl(); });
+    else checkUrl();
+  })();
+  </script>
+</body>
+</html>

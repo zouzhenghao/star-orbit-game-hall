@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e1a">
+  <title>UNO 派对 · 星轨游戏厅</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .uno-wrap { max-width:560px; margin:0 auto; }
+    .pl-row { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-bottom:12px; }
+    .pl { min-width:92px; padding:8px 10px; border-radius:12px; border:1px solid var(--line);
+      background:rgba(255,255,255,.03); text-align:center; }
+    .pl.active { border-color:var(--accent); box-shadow:0 0 0 2px rgba(56,232,198,.18) inset; }
+    .pl.out { opacity:.45; }
+    .pl .nm { font-size:13px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .pl .ct { font-size:12px; color:var(--muted); }
+    .table-area { display:flex; align-items:center; justify-content:center; gap:22px; padding:16px 10px;
+      border-radius:16px; background:radial-gradient(circle at 50% 40%,rgba(108,140,255,.14),rgba(255,255,255,.02));
+      border:1px solid var(--line); }
+    .ucard { width:58px; height:86px; border-radius:11px; display:grid; place-items:center; font-weight:900;
+      font-size:22px; color:#fff; border:2px solid rgba(255,255,255,.28); box-shadow:0 6px 16px rgba(0,0,0,.4);
+      user-select:none; flex:0 0 auto; position:relative; }
+    .ucard.big { width:84px; height:124px; font-size:32px; }
+    .ucard.red { background:linear-gradient(160deg,#ff6b7a,#d8344a); }
+    .ucard.green { background:linear-gradient(160deg,#35d9a0,#16a374); }
+    .ucard.blue { background:linear-gradient(160deg,#5b9dff,#2f6fe0); }
+    .ucard.yellow { background:linear-gradient(160deg,#ffd166,#f0a500); }
+    .ucard.wild { background:linear-gradient(135deg,#ff6b7a,#ffd166,#35d9a0,#5b9dff); }
+    .ucard.dim { opacity:.32; filter:grayscale(.7); }
+    .ucard.sel { transform:translateY(-8px); box-shadow:0 12px 24px rgba(0,0,0,.5); }
+    .ucard .corner { position:absolute; top:4px; left:6px; font-size:12px; opacity:.85; }
+    .deck-pile { width:84px; height:124px; border-radius:11px; display:grid; place-items:center;
+      background:repeating-linear-gradient(45deg,#2a3152,#2a3152 8px,#232a47 8px,#232a47 16px);
+      border:2px solid rgba(255,255,255,.18); color:var(--muted); font-size:12px; text-align:center; }
+    .color-chip { width:16px; height:16px; border-radius:50%; display:inline-block; vertical-align:-3px; margin-right:4px; }
+    .hand { display:flex; gap:7px; overflow-x:auto; padding:14px 4px 8px; }
+    .hand .ucard { cursor:pointer; transition:transform .15s; }
+    .hand .ucard:not(.dim):hover { transform:translateY(-6px); }
+    .pick { display:flex; gap:10px; justify-content:center; margin-top:8px; }
+    .pick button { width:56px; height:56px; border-radius:14px; border:2px solid rgba(255,255,255,.3); color:#fff; font-weight:800; }
+    .log { font-size:13px; color:var(--muted); text-align:center; min-height:20px; margin:10px 0; }
+  </style>
+</head>
+<body>
+  <div class="narrow">
+    <div class="topbar">
+      <div class="brand"><div class="logo">🃏</div><div>UNO 派对<small>PARTY CARD</small></div></div>
+      <button class="icon-btn" id="backBtn" title="返回大厅">⌂</button>
+    </div>
+
+    <div id="lobby">
+      <div class="card center" style="padding:30px 20px">
+        <h2 style="margin:0 0 6px">UNO 派对</h2>
+        <p class="muted" style="margin:0 0 20px">2-6 人房间对战。剩最后一张牌要喊 UNO，被抓到要罚摸 2 张！</p>
+        <button class="btn btn-primary btn-block" id="createBtn" style="margin-bottom:10px">＋ 创建房间</button>
+        <div class="label" style="text-align:left">输入房间码加入</div>
+        <div class="row">
+          <input class="input grow" id="joinInput" maxlength="6" placeholder="例如 A7K2M" style="text-transform:uppercase">
+          <button class="btn btn-ghost" id="joinBtn">加入</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="roomView" class="hidden">
+      <div class="card" style="margin-bottom:12px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div><div class="muted tiny">房间码 · 分享给好友</div><div class="room-code" id="roomCode" style="font-size:24px;letter-spacing:5px">-----</div></div>
+          <div class="row row-wrap">
+            <button class="btn btn-ghost btn-sm" id="privacyBtn" title="房主可随时切换公开/私密：公开房间出现在大厅广场，私密房间凭房间码加入">🔒 私密</button>
+            <button class="btn btn-ghost btn-sm" id="copyBtn">复制</button>
+            <button class="btn btn-danger btn-sm" id="quitBtn">离开</button>
+          </div>
+        </div>
+        <div class="row" style="justify-content:space-between;margin-top:8px">
+          <div id="roomStatus" class="muted tiny">等待玩家…</div>
+          <div id="latencySlot"></div>
+        </div>
+      </div>
+
+      <div class="uno-wrap">
+        <div class="pl-row" id="plRow"></div>
+
+        <div id="startPanel" class="card center hidden" style="padding:20px">
+          <p class="muted" style="margin:0 0 12px" id="startTip">等待房主开始（至少 2 人）</p>
+          <button class="btn btn-primary" id="startBtn">开始发牌</button>
+        </div>
+
+        <div id="playPanel" class="hidden">
+          <div class="table-area">
+            <div class="deck-pile" id="deckPile">牌堆<br><b id="deckCount">0</b></div>
+            <div>
+              <div class="ucard big" id="topCard">?</div>
+              <div class="muted tiny" style="text-align:center;margin-top:6px" id="colorInfo"></div>
+            </div>
+          </div>
+          <div class="log" id="log"></div>
+
+          <div class="card" style="padding:12px">
+            <div class="row" style="justify-content:space-between;margin-bottom:4px">
+              <div class="muted tiny">我的手牌 <b id="myCount" style="color:var(--gold)">0</b> 张</div>
+              <div id="turnLabel" class="status-pill"><span class="pulse"></span><span>准备中</span></div>
+            </div>
+            <div class="hand" id="hand"></div>
+            <div id="pickArea" class="pick hidden"></div>
+            <div class="row" style="justify-content:center;gap:10px;margin-top:8px" id="actRow">
+              <button class="btn btn-ghost btn-sm" id="drawBtn">摸一张</button>
+              <button class="btn btn-ghost btn-sm" id="passBtn">过牌</button>
+              <button class="btn btn-accent btn-sm hidden" id="unoBtn">喊 UNO！</button>
+              <button class="btn btn-danger btn-sm hidden" id="catchBtn">抓他没喊 UNO</button>
+            </div>
+          </div>
+
+          <div class="overlay-msg hidden" id="endOverlay" style="position:static;margin-top:12px;border-radius:16px;padding:20px">
+            <div><h2 id="endTitle">对局结束</h2><p class="muted" id="endText"></p>
+              <button class="btn btn-primary" id="againBtn">再来一局</button></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <div class="section-title" style="margin:0 0 8px"><span class="bar"></span>规则速览</div>
+          <div class="muted tiny" style="line-height:1.7">
+            · 只能出与当前<strong>颜色</strong>或<strong>数字/符号</strong>相同的牌，或任意<strong>万能牌</strong>（可指定颜色）<br>
+            · ⊘ 跳过下家 · ⇄ 反转方向（2 人时等于跳过） · +2 / +4 让下家摸牌并跳过<br>
+            · 没牌可出就摸一张；摸到的牌能出可以立刻出，否则过牌<br>
+            · 打完只剩 1 张要立刻<strong>喊 UNO</strong>，5 秒内没喊被别人抓到要罚摸 2 张
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+  <script src="assets/cloud.js"></script>
+  <script src="assets/audio.js"></script>
+  <script src="assets/common.js"></script>
+  <script src="assets/achievements.js"></script>
+  <script src="assets/rules.js"></script>
+  <script src="assets/realtime.js"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/aichat.js"></script>
+  <script src="assets/bots.js"></script>
+  <script src="assets/chatroom.js"></script>
+  <script>
+  (function () {
+    var C = GameCloud, U = UI, R = Realtime, $ = U.$, esc = U.escapeHtml;
+    var TURN_MS = 30000, UNO_MS = 5000;
+    var me = null, room = null, rt = null, players = [], myHand = [], busy = false;
+    var pendingWild = -1, drawnThisTurn = false;
+
+    var COLORS = ['red', 'green', 'blue', 'yellow'];
+    var HEX = { red: '#ff6b7a', green: '#35d9a0', blue: '#5b9dff', yellow: '#f0a500' };
+    var CNAME = { red: '红', green: '绿', blue: '蓝', yellow: '黄' };
+    var SYM = { skip: '⊘', reverse: '⇄', draw2: '+2', wild: 'W', wild4: '+4' };
+    var POINT = { skip: 20, reverse: 20, draw2: 20, wild: 50, wild4: 50 };
+
+    function blankState() {
+      return { phase: 'waiting', order: [], turn: 0, dir: 1, top: null, counts: {},
+        forced: null, uno: null, called: {}, last: '', winner: null, deadline: 0, deck: 0 };
+    }
+
+    /* ---------- 牌堆 ---------- */
+    function buildDeck() {
+      var d = [], id = 1;
+      COLORS.forEach(function (c) {
+        d.push({ c: c, v: '0', id: id++ });
+        for (var n = 1; n <= 9; n++) { d.push({ c: c, v: String(n), id: id++ }); d.push({ c: c, v: String(n), id: id++ }); }
+        ['skip', 'reverse', 'draw2'].forEach(function (v) {
+          d.push({ c: c, v: v, id: id++ }); d.push({ c: c, v: v, id: id++ });
+        });
+      });
+      for (var i = 0; i < 4; i++) { d.push({ c: 'wild', v: 'wild', id: id++ }); d.push({ c: 'wild', v: 'wild4', id: id++ }); }
+      return shuffle(d);
+    }
+    function shuffle(a) {
+      for (var i = a.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t;
+      }
+      return a;
+    }
+    function label(card) { return SYM[card.v] || card.v; }
+    function cardHtml(card, cls) {
+      return '<div class="ucard ' + card.c + ' ' + (cls || '') + '"><span class="corner">' + label(card) + '</span>' + label(card) + '</div>';
+    }
+    function canPlay(card, top) {
+      if (!top) return true;
+      if (card.c === 'wild') return true;
+      if (card.c === top.color) return true;
+      return card.v === top.card.v;
+    }
+    function adv(order, idx, dir, steps) {
+      var n = order.length, i = idx;
+      for (var s = 0; s < steps; s++) i = ((i + dir) % n + n) % n;
+      return i;
+    }
+    function nameOf(pid) {
+      if (pid === me.id) return me.name || '玩家';
+      var p = players.filter(function (x) { return x.player_id === pid; })[0];
+      return p ? (p.player_name || '玩家') : '玩家';
+    }
+
+    /* ---------- 云端牌堆读写 ---------- */
+    async function pullCards(n) {
+      var deck = await C.getHand(room.code, '__deck__');
+      var disc = await C.getHand(room.code, '__discard__');
+      var out = [];
+      while (out.length < n) {
+        if (!deck.length) {
+          if (disc.length <= 1) break;
+          var keep = disc.pop();
+          deck = shuffle(disc); disc = [keep];
+        }
+        out.push(deck.pop());
+      }
+      await C.setHand(room.code, '__deck__', deck);
+      await C.setHand(room.code, '__discard__', disc);
+      return out;
+    }
+
+    /* ---------- 渲染 ---------- */
+    function render() {
+      if (!room) return;
+      var st = room.state || blankState();
+      $('#roomCode').textContent = room.code;
+      $('#privacyBtn').textContent = room.is_public ? '🌐 公开' : '🔒 私密';
+      $('#privacyBtn').classList.toggle('btn-accent', !!room.is_public);
+      $('#roomStatus').textContent = (st.phase === 'waiting'
+        ? ('房间内 ' + players.length + ' 人 · 至少 2 人可开始')
+        : (st.phase === 'ended' ? '对局结束' : '对局中')) + ' · ' + Rules.label('uno', Rules.get('uno', room.state));
+
+      var isHost = room.host === me.id;
+      $('#startPanel').classList.toggle('hidden', st.phase !== 'waiting');
+      $('#playPanel').classList.toggle('hidden', st.phase === 'waiting');
+      $('#startBtn').classList.toggle('hidden', !isHost);
+      $('#startTip').textContent = isHost
+        ? ('当前 ' + players.length + ' 人，' + (players.length < 2 ? '至少需要 2 人' : '可以开始'))
+        : '等待房主开始（至少 2 人）';
+
+      var order = st.order && st.order.length ? st.order : players.map(function (p) { return p.player_id; });
+      var curPid = st.phase === 'playing' ? order[st.turn] : null;
+      $('#plRow').innerHTML = order.map(function (pid) {
+        var n = st.counts[pid] != null ? st.counts[pid] : (pid === me.id ? myHand.length : '?');
+        var online = pid === me.id || R.isOnline(players, pid);
+        return '<div class="pl ' + (pid === curPid ? 'active' : '') + (pid === st.winner ? ' out' : '') + '">' +
+          '<div class="nm">' + (online ? '<span class="presence-dot on"></span>' : '<span class="presence-dot"></span>') +
+          esc(nameOf(pid)) + (pid === me.id ? '（你）' : '') + '</div>' +
+          '<div class="ct">' + n + ' 张' + (pid === st.winner ? ' 🏆' : '') + '</div></div>';
+      }).join('');
+
+      if (st.phase === 'waiting') return;
+
+      if (st.top) {
+        var tc = $('#topCard');
+        tc.className = 'ucard big ' + (st.top.card.c === 'wild' ? st.top.color : st.top.card.c);
+        tc.innerHTML = '<span class="corner">' + label(st.top.card) + '</span>' + label(st.top.card);
+        $('#colorInfo').innerHTML = '<span class="color-chip" style="background:' + HEX[st.top.color] + '"></span>当前颜色：' +
+          '<b style="color:var(--gold)">' + CNAME[st.top.color] + '</b>' + (st.dir === 1 ? ' · 顺时针' : ' · 逆时针');
+      }
+      $('#deckCount').textContent = st.deck != null ? st.deck : '?';
+      $('#log').textContent = st.last || '';
+      $('#myCount').textContent = myHand.length;
+
+      var myTurn = st.phase === 'playing' && curPid === me.id;
+      var forced = st.forced && st.forced.pid === me.id && myTurn;
+      var top = st.top;
+
+      // 手牌
+      var html = '';
+      myHand.forEach(function (c, i) {
+        var ok = myTurn && !forced && canPlay(c, top);
+        html += '<div data-i="' + i + '" class="ucard ' + c.c + (ok ? '' : ' dim') + (pendingWild === i ? ' sel' : '') + '">' +
+          '<span class="corner">' + label(c) + '</span>' + label(c) + '</div>';
+      });
+      $('#hand').innerHTML = html || '<div class="muted">没有手牌</div>';
+
+      // 按钮
+      $('#drawBtn').classList.toggle('hidden', !(myTurn && !forced && !drawnThisTurn));
+      $('#passBtn').classList.toggle('hidden', !(myTurn && !forced && drawnThisTurn));
+      var needUno = st.uno && st.uno.pid === me.id && !st.called[me.id];
+      $('#unoBtn').classList.toggle('hidden', !needUno);
+      var canCatch = st.uno && st.uno.pid !== me.id && !st.called[st.uno.pid] && Date.now() > st.uno.until;
+      $('#catchBtn').classList.toggle('hidden', !canCatch);
+      if (canCatch) $('#catchBtn').textContent = '抓 ' + nameOf(st.uno.pid) + ' 没喊 UNO';
+
+      if (forced) { $('#drawBtn').classList.remove('hidden'); $('#drawBtn').textContent = '摸 ' + st.forced.n + ' 张（被加牌）'; }
+      else $('#drawBtn').textContent = '摸一张';
+
+      var lbl = $('#turnLabel').lastElementChild;
+      lbl.textContent = st.phase === 'ended' ? '对局结束' : (myTurn ? '轮到你' : (nameOf(curPid) + ' 的回合'));
+      $('#turnLabel').classList.toggle('active', myTurn);
+
+      if (pendingWild >= 0) {
+        $('#pickArea').classList.remove('hidden');
+        $('#pickArea').innerHTML = COLORS.map(function (c) {
+          return '<button data-col="' + c + '" style="background:' + HEX[c] + '">' + CNAME[c] + '</button>';
+        }).join('');
+      } else $('#pickArea').classList.add('hidden');
+
+      // 结束
+      if (st.phase === 'ended' && st.winner) {
+        var win = st.winner === me.id;
+        $('#endTitle').textContent = win ? '🏆 你赢了！' : ('🏆 ' + nameOf(st.winner) + ' 获胜');
+        $('#endText').textContent = st.scoreText || '';
+        $('#endOverlay').classList.remove('hidden');
+        if (!render.announced) {
+          render.announced = true;
+          win ? SFX.win() : SFX.lose();
+          if (window.Ach) Ach.report('uno', win ? 'win' : 'loss');
+        }
+      } else { render.announced = false; $('#endOverlay').classList.add('hidden'); }
+    }
+
+    /* ---------- 状态写入 ---------- */
+    async function writeState(next, status) {
+      next.deadline = TURN_MS ? Date.now() + TURN_MS : 0;
+      room = await rt.write(next, status ? { status: status } : null);
+      render();
+    }
+
+    /* ---------- 开始发牌（房主） ---------- */
+    async function startGame() {
+      if (busy || !room) return;
+      if (players.length < 2) { U.toast('至少需要 2 人', 'warn'); return; }
+      busy = true;
+      try {
+        var order = players.map(function (p) { return p.player_id; });
+        var deck = buildDeck();
+        await C.clearHands(room.code);
+        var counts = {};
+        for (var i = 0; i < order.length; i++) {
+          var h = deck.splice(0, 7);
+          await C.setHand(room.code, order[i], h);
+          counts[order[i]] = h.length;
+        }
+        var first = null, guard = 0;
+        while (guard++ < 200) {
+          var c = deck.pop();
+          if (c.c !== 'wild' && c.v !== 'skip' && c.v !== 'reverse' && c.v !== 'draw2') { first = c; break; }
+          deck.unshift(c);
+        }
+        if (!first) first = deck.pop();
+        await C.setHand(room.code, '__deck__', deck);
+        await C.setHand(room.code, '__discard__', [first]);
+        var st = blankState();
+        st.phase = 'playing'; st.order = order; st.turn = 0; st.dir = 1;
+        st.top = { card: first, color: first.c }; st.counts = counts; st.deck = deck.length;
+        st.last = '发牌完成，' + nameOf(order[0]) + ' 先手';
+        await writeState(st, 'playing');
+        await loadMyHand();
+        U.toast('游戏开始！', 'ok');
+      } catch (e) { U.toast('发牌失败：' + (e.message || e), 'error'); }
+      finally { busy = false; }
+    }
+
+    async function loadMyHand() {
+      if (!room) return;
+      myHand = await C.getHand(room.code, me.id);
+      render();
+    }
+
+    /* ---------- 出牌 ---------- */
+    function onCardClick(i) {
+      var st = room.state || blankState();
+      if (st.phase !== 'playing' || busy) return;
+      if (st.order[st.turn] !== me.id) { U.toast('还没轮到你', 'warn'); return; }
+      if (st.forced && st.forced.pid === me.id) { U.toast('你被加牌了，先摸牌', 'warn'); return; }
+      var card = myHand[i];
+      if (!card) return;
+      if (!canPlay(card, st.top)) { U.toast('这张牌现在不能出', 'warn'); return; }
+      if (card.c === 'wild') { pendingWild = i; render(); return; }
+      playCard(i, null);
+    }
+
+    async function playCard(i, chosenColor) {
+      busy = true;
+      try {
+        var st = Object.assign({}, room.state);
+        var card = myHand[i];
+        var hand = myHand.slice(); hand.splice(i, 1);
+        await C.setHand(room.code, me.id, hand);
+        myHand = hand;
+
+        var disc = await C.getHand(room.code, '__discard__');
+        disc.push(card);
+        await C.setHand(room.code, '__discard__', disc);
+
+        var color = card.c === 'wild' ? (chosenColor || 'red') : card.c;
+        var n = st.order.length;
+        var steps = 1, forced = null, dir = st.dir;
+        if (card.v === 'skip') steps = 2;
+        else if (card.v === 'reverse') { dir = -st.dir; if (n === 2) steps = 2; }
+        else if (card.v === 'draw2') forced = 2;
+        else if (card.v === 'wild4') forced = 4;
+
+        var nextIdx = adv(st.order, st.turn, dir, steps);
+        st.top = { card: card, color: color };
+        st.dir = dir;
+        st.counts = Object.assign({}, st.counts, { [me.id]: hand.length });
+        st.called = Object.assign({}, st.called);
+        st.forced = forced ? { pid: st.order[nextIdx], n: forced } : null;
+        st.uno = hand.length === 1 ? { pid: me.id, until: Date.now() + UNO_MS } : null;
+        st.last = nameOf(me.id) + ' 出了 ' + CNAME[color] + ' ' + label(card) +
+          (card.v === 'skip' ? '，跳过下家' : card.v === 'reverse' ? '，方向反转' :
+           forced ? '，下家摸 ' + forced + ' 张' : '');
+        drawnThisTurn = false; pendingWild = -1;
+
+        if (hand.length === 0) {
+          st.phase = 'ended'; st.winner = me.id; st.turn = 0; st.forced = null;
+          st.scoreText = await calcScore();
+          SFX.win();
+          await writeState(st, 'finished');
+        } else {
+          st.turn = nextIdx;
+          SFX.place();
+          await writeState(st);
+        }
+      } catch (e) { U.toast('出牌失败', 'error'); await loadMyHand(); }
+      finally { busy = false; }
+    }
+
+    async function calcScore() {
+      try {
+        var total = 0, rows = [];
+        for (var i = 0; i < players.length; i++) {
+          var pid = players[i].player_id;
+          if (pid === me.id) continue;
+          var h = await C.getHand(room.code, pid);
+          var pts = h.reduce(function (s, c) { return s + (POINT[c.v] != null ? POINT[c.v] : (parseInt(c.v, 10) || 0)); }, 0);
+          total += pts; rows.push(nameOf(pid) + ' ' + pts + ' 分');
+        }
+        return '你赢下 ' + total + ' 分（' + rows.join('、') + '）';
+      } catch (e) { return ''; }
+    }
+
+    /* ---------- 摸牌 / 过牌 ---------- */
+    async function drawOne() {
+      if (busy || !room) return;
+      var st = room.state || blankState();
+      if (st.order[st.turn] !== me.id) { U.toast('还没轮到你', 'warn'); return; }
+      busy = true;
+      try {
+        var forced = st.forced && st.forced.pid === me.id ? st.forced.n : 0;
+        var got = await pullCards(forced || 1);
+        var hand = myHand.concat(got);
+        await C.setHand(room.code, me.id, hand);
+        myHand = hand;
+        var next = Object.assign({}, st);
+        next.counts = Object.assign({}, st.counts, { [me.id]: hand.length });
+        next.called = Object.assign({}, st.called);
+        next.forced = null;
+        next.last = nameOf(me.id) + (forced ? ' 被加牌，摸 ' + forced + ' 张' : ' 摸了 1 张');
+        var deck = await C.getHand(room.code, '__deck__');
+        next.deck = deck.length;
+        if (forced || !got.length || !canPlay(got[0], st.top)) {
+          next.turn = adv(st.order, st.turn, st.dir, 1);
+          drawnThisTurn = false;
+        } else {
+          drawnThisTurn = true;   // 摸到的牌可出，允许出牌或过牌
+        }
+        SFX.tap();
+        await writeState(next);
+      } catch (e) { U.toast('摸牌失败', 'error'); await loadMyHand(); }
+      finally { busy = false; }
+    }
+
+    async function passTurn() {
+      if (busy || !room) return;
+      var st = room.state || blankState();
+      if (st.order[st.turn] !== me.id || !drawnThisTurn) return;
+      busy = true;
+      try {
+        var next = Object.assign({}, st);
+        next.turn = adv(st.order, st.turn, st.dir, 1);
+        next.last = nameOf(me.id) + ' 过牌';
+        drawnThisTurn = false;
+        await writeState(next);
+      } catch (e) {}
+      finally { busy = false; }
+    }
+
+    /* ---------- UNO ---------- */
+    async function callUno() {
+      if (busy || !room) return;
+      var st = room.state || blankState();
+      if (!st.uno || st.uno.pid !== me.id) return;
+      busy = true;
+      try {
+        var next = Object.assign({}, st);
+        next.called = Object.assign({}, st.called, { [me.id]: true });
+        next.uno = null;
+        next.last = nameOf(me.id) + ' 喊了 UNO！';
+        SFX.correct();
+        await writeState(next);
+      } catch (e) {}
+      finally { busy = false; }
+    }
+
+    async function catchUno() {
+      if (busy || !room) return;
+      var st = room.state || blankState();
+      if (!st.uno || st.uno.pid === me.id || st.called[st.uno.pid] || Date.now() < st.uno.until) return;
+      busy = true;
+      try {
+        var target = st.uno.pid;
+        var hand = await C.getHand(room.code, target);
+        var got = await pullCards(2);
+        await C.setHand(room.code, target, hand.concat(got));
+        var deck = await C.getHand(room.code, '__deck__');
+        var next = Object.assign({}, st);
+        next.counts = Object.assign({}, st.counts, { [target]: hand.length + got.length });
+        next.uno = null;
+        next.deck = deck.length;
+        next.last = nameOf(me.id) + ' 抓到 ' + nameOf(target) + ' 没喊 UNO，罚摸 2 张';
+        SFX.wrong();
+        await writeState(next);
+      } catch (e) { U.toast('操作失败', 'error'); }
+      finally { busy = false; }
+    }
+
+    /* ---------- 超时自动摸牌（任何在线客户端都可触发，避免卡死） ---------- */
+    async function autoTimeout() {
+      if (!room || busy) return;
+      var st = room.state || blankState();
+      if (st.phase !== 'playing' || !st.deadline || Date.now() < st.deadline) return;
+      var pid = st.order[st.turn];
+      if (pid === me.id) { drawOne(); return; }
+      busy = true;
+      try {
+        var hand = await C.getHand(room.code, pid);
+        var got = await pullCards(1);
+        await C.setHand(room.code, pid, hand.concat(got));
+        var deck = await C.getHand(room.code, '__deck__');
+        var next = Object.assign({}, st);
+        next.counts = Object.assign({}, st.counts, { [pid]: hand.length + got.length });
+        next.forced = null;
+        next.turn = adv(st.order, st.turn, st.dir, 1);
+        next.deck = deck.length;
+        next.last = nameOf(pid) + ' 超时，自动摸 1 张';
+        await writeState(next);
+      } catch (e) {}
+      finally { busy = false; }
+    }
+
+    /* ---------- 房间 ---------- */
+    function enterRoom(r) {
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      room = r;
+      var cfg = Rules.get('uno', r.state);
+      TURN_MS = Number(cfg.turnTime) * 1000 || 0;
+      $('#lobby').classList.add('hidden'); $('#roomView').classList.remove('hidden');
+      if (rt) rt.stop();
+      rt = new R.RealtimeRoom(r.code, {
+        fastMs: 200, slowMs: 1200,
+        onState: function (rr) {
+          var prev = room ? room.state : null;
+          room = rr;
+          if (!prev || prev.phase !== rr.state.phase) { drawnThisTurn = false; pendingWild = -1; loadMyHand(); }
+          else render();
+        },
+        onPlayers: function (pl) { players = pl; render(); },
+        onEvent: function () {},
+        onStatus: function (s) {
+          if (s.gone) U.roomGone(rt);
+          if (s.recovered) U.toast('连接已恢复', 'ok');
+        }
+      });
+      rt.setRoomId(r.id);
+      R.attachLatencyBadge(rt, $('#latencySlot'));
+      R.mountEmoteLayer(rt);
+      rt.start();
+      loadMyHand();
+    }
+
+    $('#createBtn').addEventListener('click', function () {
+      U.ensureName(function () {
+        Rules.configure('uno', { title: 'UNO 派对 · 开局设置' }, async function (res) {
+          try {
+            var st = Rules.withConfig('uno', blankState(), res.config);
+            var r = await C.createRoom('uno', st, { maxPlayers: 6, isPublic: res.isPublic });
+            U.toast('房间已创建', 'ok'); enterRoom(r);
+          } catch (e) { U.toast('创建失败：' + (e.message || e), 'error'); }
+        });
+      });
+    });
+
+    $('#joinBtn').addEventListener('click', function () {
+      var code = $('#joinInput').value.trim().toUpperCase();
+      if (code.length < 4) { U.toast('请输入房间码', 'warn'); return; }
+      U.ensureName(async function () {
+        try {
+          var r = await C.getRoom(code);
+          if (!r) { U.toast('找不到房间', 'error'); return; }
+          if (r.game !== 'uno') { U.toast('这不是 UNO 房间', 'warn'); return; }
+          var mine = (await C.getPlayers(code)).some(function (p) { return p.player_id === me.id; });
+          if (mine) { U.toast('欢迎回来', 'ok'); enterRoom(r); return; }
+          if (r.state && r.state.phase === 'playing') { U.toast('对局已开始，暂时无法加入', 'warn'); return; }
+          var cnt = await C.playerCount(code);
+          if (cnt >= 6) { U.toast('房间已满', 'warn'); return; }
+          await C.joinRoom(code, me); r = await C.getRoom(code);
+          U.toast('已加入', 'ok'); enterRoom(r);
+        } catch (e) { U.toast('加入失败：' + (e.message || e), 'error'); }
+      });
+    });
+    $('#joinInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#joinBtn').click(); });
+
+    $('#hand').addEventListener('click', function (e) {
+      var el = e.target.closest('[data-i]');
+      if (el) onCardClick(parseInt(el.getAttribute('data-i'), 10));
+    });
+    $('#pickArea').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-col]');
+      if (!b) return;
+      var i = pendingWild; pendingWild = -1;
+      if (i >= 0) playCard(i, b.getAttribute('data-col'));
+    });
+    $('#drawBtn').addEventListener('click', drawOne);
+    $('#passBtn').addEventListener('click', passTurn);
+    $('#unoBtn').addEventListener('click', callUno);
+    $('#catchBtn').addEventListener('click', catchUno);
+    $('#startBtn').addEventListener('click', startGame);
+    $('#againBtn').addEventListener('click', function () {
+      if (room && room.host === me.id) startGame();
+      else U.toast('等待房主开始新的一局', 'warn');
+    });
+
+    $('#privacyBtn').addEventListener('click', async function () {
+      if (!room) return;
+      if (room.host !== me.id) { U.toast('只有房主能修改', 'warn'); return; }
+      await C.setRoomPrivacy(room.id, !room.is_public); room = await C.getRoom(room.code); render();
+      U.toast(room.is_public ? '已设为公开' : '已设为私密', 'ok'); SFX.tap();
+    });
+    $('#copyBtn').addEventListener('click', function () {
+      var link = U.roomLink((room ? room.code : ''));
+      if (navigator.clipboard) navigator.clipboard.writeText(link).then(function () { U.toast('链接已复制', 'ok'); });
+    });
+    function leave() {
+      if (rt) rt.stop();
+      if (room) { C.leaveRoom(room.code, me).catch(function () {}); }
+      if (room && room.host === me.id) C.deleteRoom(room.id).catch(function () {});
+      location.href = U.withShare('index.html');
+    }
+    $('#quitBtn').addEventListener('click', function () { U.confirmBox('离开房间', '确定离开？', leave); });
+    U.bindBack('#backBtn', 'index.html');
+
+    setInterval(function () { autoTimeout(); if (room && room.state && room.state.uno) render(); }, 1000);
+
+    me = C.getPlayer();
+    var m = location.search.match(/[?&]room=([A-Za-z0-9]+)/);
+    if (m) { $('#joinInput').value = m[1].toUpperCase(); $('#joinBtn').click(); }
+  })();
+  </script>
+</body>
+</html>

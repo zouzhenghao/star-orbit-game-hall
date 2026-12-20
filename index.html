@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e1a">
+  <title>星轨游戏厅 · 联机小游戏合集</title>
+  <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .room-card { display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:14px;
+      background:rgba(255,255,255,.04); border:1px solid var(--line); }
+    .room-card .ic { width:42px; height:42px; flex:0 0 42px; border-radius:12px; display:grid; place-items:center; font-size:22px; }
+    .room-card .info { flex:1; min-width:0; }
+    .room-card .info b { display:block; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .room-card .info small { color:var(--muted); font-size:12px; }
+    .pub-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+    .filter-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+    .chip { font-size:12px; padding:6px 12px; border-radius:20px; cursor:pointer;
+      background:rgba(255,255,255,.05); border:1px solid var(--line); color:var(--muted); }
+    .chip.active { background:linear-gradient(135deg,var(--primary),var(--primary2)); color:#fff; border-color:transparent; }
+    .prof-btn { display:flex; align-items:center; gap:6px; padding:7px 12px; border-radius:20px; cursor:pointer;
+      background:rgba(255,209,102,.12); border:1px solid rgba(255,209,102,.35); color:#ffe19a; font-size:12px; font-weight:700; }
+    .game-card[data-hidden="1"] { display:none !important; }
+    :root[data-theme="ember"] { --bg:#170e0c; --bg2:#2a1610; --primary:#ff8a4c; --primary2:#ffb347; --accent:#ffd166; --gold:#ffb347; }
+    :root[data-theme="matrix"] { --bg:#06130f; --bg2:#0c2420; --primary:#2fd9a6; --primary2:#38e8c6; --accent:#6ff0da; --gold:#6ff0da; }
+    :root[data-theme="candy"]  { --bg:#170b18; --bg2:#2b1330; --primary:#ff5d8f; --primary2:#a06bff; --accent:#ff9abc; --gold:#ffd166; }
+    :root[data-theme="ember"] body { background:radial-gradient(900px 500px at 15% -10%,rgba(255,138,76,.20),transparent 60%),radial-gradient(800px 500px at 90% 0%,rgba(255,179,71,.16),transparent 55%),linear-gradient(160deg,var(--bg),var(--bg2)); }
+    :root[data-theme="matrix"] body { background:radial-gradient(900px 500px at 15% -10%,rgba(47,217,166,.18),transparent 60%),radial-gradient(800px 500px at 90% 0%,rgba(56,232,198,.14),transparent 55%),linear-gradient(160deg,var(--bg),var(--bg2)); }
+    :root[data-theme="candy"] body { background:radial-gradient(900px 500px at 15% -10%,rgba(255,93,143,.20),transparent 60%),radial-gradient(800px 500px at 90% 0%,rgba(160,107,255,.18),transparent 55%),linear-gradient(160deg,var(--bg),var(--bg2)); }
+    .pm-modal { width:min(520px,94vw); max-width:min(520px,94vw); }
+    .pm-themes { display:flex; gap:7px; flex-wrap:wrap; margin:12px 0 14px; }
+    .pm-theme { display:flex; align-items:center; gap:6px; padding:7px 10px; border-radius:18px; cursor:pointer;
+      font-size:12px; background:rgba(255,255,255,.05); border:1px solid var(--line); color:var(--muted); }
+    .pm-theme i { width:10px; height:10px; border-radius:50%; }
+    .pm-theme.on { color:#fff; border-color:var(--primary); background:rgba(108,140,255,.16); }
+    .pm-list { max-height:44vh; overflow:auto; border:1px solid var(--line); border-radius:12px; margin-bottom:14px; }
+    .pm-row { display:flex; align-items:center; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); }
+    .pm-row:last-child { border-bottom:0; }
+    .pm-name { flex:1; font-size:13px; }
+    .pm-ops { display:flex; gap:5px; }
+    .pm-btn { width:32px; height:32px; border-radius:9px; border:1px solid var(--line); background:rgba(255,255,255,.05);
+      color:var(--text); cursor:pointer; font-size:14px; }
+    .pm-btn.off { opacity:.45; }
+    @media(max-width:720px){ .pub-grid{ grid-template-columns:1fr; } }
+    /* 在线玩家墙 */
+    .bot-wall{ display:flex; gap:8px; flex-wrap:wrap; }
+    .bot-av{ width:44px; height:44px; border-radius:13px; display:grid; place-items:center; font-size:21px;
+      background:rgba(108,140,255,.12); border:1px solid var(--line); position:relative; cursor:pointer; transition:.16s; }
+    .bot-av:hover{ transform:translateY(-3px); border-color:var(--accent); }
+    .bot-av .dot{ position:absolute; right:-2px; bottom:-2px; width:10px; height:10px; border-radius:50%;
+      background:var(--accent); border:2px solid var(--bg); }
+    .bot-av .nm{ position:absolute; bottom:-17px; left:50%; transform:translateX(-50%); font-size:9px;
+      color:var(--muted); white-space:nowrap; opacity:0; transition:.16s; pointer-events:none; }
+    .bot-av:hover .nm{ opacity:1; }
+    .online-count{ display:inline-flex; align-items:center; gap:6px; font-size:11px; color:var(--accent);
+      background:rgba(56,232,198,.1); border:1px solid rgba(56,232,198,.3); border-radius:20px; padding:4px 11px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <div class="logo">✦</div>
+        <div>星轨游戏厅<small>ONLINE ARCADE</small></div>
+      </div>
+      <div class="row">
+        <span id="meChip" class="status-pill hidden"><span class="pulse"></span><span id="meName"></span></span>
+        <button class="prof-btn" id="profBtn" title="我的战绩与成就">🏆 <span id="achTxt">战绩</span></button>
+        <button class="icon-btn" id="chatBtn" title="聊天室 · 添加好友私聊">💬</button>
+        <button class="icon-btn" id="spectateBtn" title="观战所有公开对局">👁️</button>
+        <button class="icon-btn" id="customBtn" title="自定义游戏厅">⚙</button>
+        <button class="icon-btn" id="adminBtn" title="管理控制台">🛰️</button>
+        <button class="icon-btn" id="nameBtn" title="修改昵称">✎</button>
+      </div>
+    </div>
+
+    <div class="hero">
+      <h1>随时开局 · 随时开黑</h1>
+      <p>13 款耐玩小游戏 · 联机对战 · 派对互动 · AI 陪练 · 全服排行榜 · 手机电脑通玩</p>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat"><b>13</b><span>款游戏</span></div>
+      <div class="stat"><b>9</b><span>款可联机</span></div>
+      <div class="stat"><b>24/7</b><span>云端在线</span></div>
+    </div>
+
+    <div class="section-title"><span class="bar"></span>在线玩家
+      <span class="online-count" id="onlineCount" style="margin-left:auto"><span class="pulse"></span>加载中…</span>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <p class="muted tiny" style="margin:0 0 12px">这些是当前在线的玩家。点开房间或在大厅聊两句，他们都会回应你。</p>
+      <div class="bot-wall" id="botWall"></div>
+    </div>
+
+    <div class="section-title"><span class="bar"></span>公开房间广场
+      <span class="status-pill" style="margin-left:auto"><span class="pulse"></span>实时</span>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:12px">
+        <input class="input grow" id="quickCode" maxlength="6" placeholder="有房间码？直接输入加入" style="text-transform:uppercase">
+        <button class="btn btn-ghost" id="quickJoin">加入</button>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <select class="input grow" id="matchGame">
+          <option value="gomoku">五子棋</option><option value="connect4">四子棋</option>
+          <option value="xiangqi">中国象棋</option><option value="reversi">黑白棋</option>
+          <option value="jungle">斗兽棋</option><option value="drawguess">你画我猜</option>
+          <option value="spy">谁是卧底</option><option value="uno">UNO 派对</option>
+          <option value="battleship">海战棋</option>
+        </select>
+        <button class="btn btn-primary" id="quickMatch">⚡ 快速匹配</button>
+      </div>
+      <div class="filter-row" id="roomFilter">
+        <div class="chip active" data-game="">全部</div>
+        <div class="chip" data-game="gomoku">五子棋</div>
+        <div class="chip" data-game="connect4">四子棋</div>
+        <div class="chip" data-game="xiangqi">象棋</div>
+        <div class="chip" data-game="reversi">黑白棋</div>
+        <div class="chip" data-game="jungle">斗兽棋</div>
+        <div class="chip" data-game="battleship">海战棋</div>
+        <div class="chip" data-game="drawguess">你画我猜</div>
+        <div class="chip" data-game="spy">谁是卧底</div>
+        <div class="chip" data-game="uno">UNO</div>
+      </div>
+      <div class="pub-grid" id="publicRooms"><div class="empty" style="grid-column:1/-1">加载中…</div></div>
+      <p class="muted tiny center" style="margin:12px 0 0">房主可随时把房间切为「公开」或「私密」：公开房间出现在这里，私密房间凭房间码或分享链接加入</p>
+    </div>
+
+    <div class="section-title"><span class="bar"></span>选择游戏</div>
+    <div class="filter-row" id="gameFilter">
+      <div class="chip active" data-tag="">全部</div>
+      <div class="chip" data-tag="tag-battle">双人对战 · AI</div>
+      <div class="chip" data-tag="tag-party">派对多人</div>
+      <div class="chip" data-tag="tag-rank">全服冲榜</div>
+    </div>
+    <div class="games" id="games">
+      <button class="game-card" data-go="gomoku.html">
+        <div class="glow" style="background:#ff6b7a"></div>
+        <div class="game-emoji" style="background:rgba(255,107,122,.16);color:#ff9aa4">⚫</div>
+        <h3>联机五子棋</h3><p>好友房间对战或挑战 AI。落子动画、悔棋请求、计时、五连高亮。</p>
+        <span class="tag tag-battle">双人对战 · AI</span>
+      </button>
+      <button class="game-card" data-go="connect4.html">
+        <div class="glow" style="background:#ff9f43"></div>
+        <div class="game-emoji" style="background:rgba(255,159,67,.16);color:#ffbe76">🔴</div>
+        <h3>四子棋</h3><p>选列落子，四子连珠获胜。带重力下落动画与 AI 大师档。</p>
+        <span class="tag tag-battle">双人对战 · AI</span>
+      </button>
+      <button class="game-card" data-go="xiangqi.html">
+        <div class="glow" style="background:#f0b45a"></div>
+        <div class="game-emoji" style="background:rgba(240,180,90,.16);color:#ffd08a">♟️</div>
+        <h3>中国象棋</h3><p>完整规则：马腿、炮架、飞将、将军提示。可联机也可战 AI。</p>
+        <span class="tag tag-battle">双人对战 · AI</span>
+      </button>
+      <button class="game-card" data-go="reversi.html">
+        <div class="glow" style="background:#4ecdc4"></div>
+        <div class="game-emoji" style="background:rgba(78,205,196,.16);color:#8ff0e6">⚪</div>
+        <h3>黑白棋</h3><p>落子夹住对方棋子即可翻转，抢角抢边。合法落点提示、翻转动画。</p>
+        <span class="tag tag-battle">双人对战 · AI</span>
+      </button>
+      <button class="game-card" data-go="jungle.html">
+        <div class="glow" style="background:#ffb347"></div>
+        <div class="game-emoji" style="background:rgba(255,179,71,.16);color:#ffd08a">🦁</div>
+        <h3>斗兽棋</h3><p>象狮虎豹狼狗猫鼠，鼠能吃象。河流、陷阱、兽穴完整规则。</p>
+        <span class="tag tag-battle">双人对战 · AI</span>
+      </button>
+      <button class="game-card" data-go="battleship.html">
+        <div class="glow" style="background:#5b8cff"></div>
+        <div class="game-emoji" style="background:rgba(91,140,255,.16);color:#9db4ff">🚢</div>
+        <h3>海战棋</h3><p>隐藏布阵、轮流开火，命中与击沉播报。可好友对战，也能挑战 AI。</p>
+        <span class="tag tag-battle">双人对战 · AI</span>
+      </button>
+      <button class="game-card" data-go="uno.html">
+        <div class="glow" style="background:#ff5d8f"></div>
+        <div class="game-emoji" style="background:rgba(255,93,143,.16);color:#ff9abc">🃏</div>
+        <h3>UNO 派对</h3><p>2-6 人卡牌混战。+2/+4、跳过反转、喊 UNO 与抓人惩罚。</p>
+        <span class="tag tag-party">派对多人</span>
+      </button>
+      <button class="game-card" data-go="drawguess.html">
+        <div class="glow" style="background:#a06bff"></div>
+        <div class="game-emoji" style="background:rgba(160,107,255,.18);color:#c7a6ff">🎨</div>
+        <h3>你画我猜</h3><p>轮流作画抢答，倒计时、提示道具、速度奖励分。</p>
+        <span class="tag tag-party">派对多人</span>
+      </button>
+      <button class="game-card" data-go="spy.html">
+        <div class="glow" style="background:#38e8c6"></div>
+        <div class="game-emoji" style="background:rgba(56,232,198,.16);color:#6ff0da">🕵️</div>
+        <h3>谁是卧底</h3><p>3-8 人语言派对。限时描述、投票淘汰，找出隐藏的卧底。</p>
+        <span class="tag tag-party">派对多人</span>
+      </button>
+      <button class="game-card" data-go="tetris.html">
+        <div class="glow" style="background:#4dd0ff"></div>
+        <div class="game-emoji" style="background:rgba(77,208,255,.16);color:#9be4ff">🧱</div>
+        <h3>俄罗斯方块</h3><p>暂存、预览、硬降、连击加成，速度随等级飙升。</p>
+        <span class="tag tag-rank">全服排行</span>
+      </button>
+      <button class="game-card" data-go="flappy.html">
+        <div class="glow" style="background:#6c8cff"></div>
+        <div class="game-emoji" style="background:rgba(108,140,255,.18);color:#9db4ff">🐦</div>
+        <h3>像素飞鸟</h3><p>轻点起飞穿越水管，经典手感，越玩越上头。</p>
+        <span class="tag tag-rank">全服排行</span>
+      </button>
+      <button class="game-card" data-go="snake.html">
+        <div class="glow" style="background:#2fd9a6"></div>
+        <div class="game-emoji" style="background:rgba(47,217,166,.16);color:#6ff0da">🐍</div>
+        <h3>极速贪吃蛇</h3><p>吃豆成长速度渐快，滑动或方向键操控，挑战极限。</p>
+        <span class="tag tag-rank">全服排行</span>
+      </button>
+      <button class="game-card" data-go="2048.html">
+        <div class="glow" style="background:#ffd166"></div>
+        <div class="game-emoji" style="background:rgba(255,209,102,.16);color:#ffe19a">🔢</div>
+        <h3>2048</h3><p>滑动合并数字，达成 2048！策略与运气的经典博弈。</p>
+        <span class="tag tag-rank">全服排行</span>
+      </button>
+    </div>
+
+    <div class="section-title"><span class="bar"></span>全服英雄榜</div>
+    <div class="card">
+      <div class="tabs" style="margin-bottom:12px" id="boardTabs">
+        <div class="tab active" data-board="flappy">像素飞鸟</div>
+        <div class="tab" data-board="snake">贪吃蛇</div>
+        <div class="tab" data-board="tetris">俄罗斯方块</div>
+        <div class="tab" data-board="game2048">2048</div>
+      </div>
+      <ul class="board-list" id="boardList"><li class="empty">加载中…</li></ul>
+      <p class="muted tiny center" style="margin:10px 0 0">每位玩家每个游戏只保留最高分</p>
+    </div>
+
+    <p class="center muted tiny" style="margin-top:26px">数据存储于云端 · 房间码或公开广场加入 · 无需注册，打开即玩</p>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+  <script src="assets/cloud.js"></script>
+  <script src="assets/audio.js"></script>
+  <script src="assets/common.js"></script>
+  <script src="assets/achievements.js"></script>
+  <script src="assets/ai.js"></script>
+  <script src="assets/xiangqi.js"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/aichat.js"></script>
+  <script src="assets/bots.js"></script>
+  <script src="assets/chatroom.js"></script>
+  <script src="assets/personalize.js"></script>
+  <script>
+  (function () {
+    var C = GameCloud, U = UI, $ = U.$, esc = U.escapeHtml;
+    var me = C.getPlayer(); // 修复：外层作用域需持有玩家身份，聊天室/在线墙/匹配都依赖它
+    var filterGame = '';
+    var TWO = { gomoku: 1, connect4: 1, xiangqi: 1, reversi: 1, jungle: 1, battleship: 1 };
+
+    function refreshMe() {
+      var p = C.getPlayer();
+      if (p.name) {
+        $('#meChip').classList.remove('hidden');
+        var admin = false; try { admin = sessionStorage.getItem('gh_admin')==='1' || localStorage.getItem('gh_admin')==='1'; } catch(e){}
+        $('#meName').innerHTML = (admin ? '👑 ' : '') + esc(p.name) + (admin ? ' <span style="font-size:9px;background:rgba(255,209,102,.25);color:#ffe19a;padding:1px 5px;border-radius:6px;margin-left:3px">管理</span>' : '');
+      }
+      try {
+        var list = Ach.list(), done = list.filter(function (a) { return a.done; }).length;
+        $('#achTxt').textContent = done + '/' + list.length;
+      } catch (e) {}
+    }
+
+    function renderBoard(game) {
+      var list = $('#boardList');
+      list.innerHTML = '<li class="empty">加载中…</li>';
+      C.topScores(game, 10).then(function (rows) {
+        if (!rows.length) { list.innerHTML = '<li class="empty">还没有人上榜，快来当第一名！</li>'; return; }
+        list.innerHTML = rows.map(function (r, i) {
+          return '<li class="board-item">' +
+            '<div class="rank-badge ' + (i < 3 ? 'rank-' + (i + 1) : '') + '">' + (i + 1) + '</div>' +
+            '<div class="board-name">' + esc(r.player_name) + '</div>' +
+            '<div class="board-score">' + r.score + '</div></li>';
+        }).join('');
+      }).catch(function () { list.innerHTML = '<li class="empty">榜单加载失败</li>'; });
+    }
+
+    async function loadPublicRooms() {
+      var box = $('#publicRooms');
+      try {
+        var rows = await C.listPublicRooms(filterGame || null);
+        window._publicRooms = rows; // 供在线玩家墙按房间码定位游戏
+        var me = C.getPlayer();
+        rows = rows.filter(function (r) {
+          if (TWO[r.game] && r.host === me.id && !r.guest) return false;
+          return true;
+        });
+        if (!rows.length) {
+          box.innerHTML = '<div class="empty" style="grid-column:1/-1">暂时没有公开房间，去下面选个游戏创建并设为公开吧</div>';
+          return;
+        }
+        box.innerHTML = rows.map(function (r) {
+          var m = C.GAMES[r.game] || { name: r.game, emoji: '🎮', color: '#6c8cff' };
+          var count = TWO[r.game] ? ((r.guest ? 2 : 1) + ' / 2') : ('最多 ' + (r.max_players || 6) + ' 人');
+          var mins = r.created_at ? Math.max(0, Math.floor((Date.now()-new Date(r.created_at).getTime())/60000)) : 0;
+          var age = mins<1 ? '刚刚' : (mins<60 ? mins+' 分钟前' : Math.floor(mins/60)+' 小时前');
+          // 所有玩家统一显示"玩家"标识；模拟真人玩家与普通玩家在外观上完全一致
+          var tag = '<span style="font-size:9px;background:rgba(56,232,198,.16);color:var(--accent);padding:1px 5px;border-radius:6px;margin-left:5px">玩家</span>';
+          var canJoin = TWO[r.game] ? !r.guest : true;
+          return '<div class="room-card">' +
+            '<div class="ic" style="background:' + m.color + '22;color:' + m.color + '">' + m.emoji + '</div>' +
+            '<div class="info"><b>' + esc(r.title || m.name) + tag + '</b>' +
+            '<small>房主 ' + esc(r.host_name || '玩家') + ' · ' + count + ' · ' + age + ' · ' + esc(r.code) + '</small></div>' +
+            '<button class="btn '+(canJoin?'btn-accent':'btn-ghost')+' btn-sm" data-code="' + esc(r.code) + '" data-game="' + esc(r.game) + '" '+(canJoin?'':'disabled')+'>'+(canJoin?'加入':'已满')+'</button>' +
+            '</div>';
+        }).join('');
+        U.$$('[data-code]', box).forEach(function (b) {
+          b.addEventListener('click', function () {
+            U.ensureName(function () {
+              SFX.tap();
+              location.href = U.withShare(b.getAttribute('data-game') + '.html?room=' + b.getAttribute('data-code'));
+            });
+          });
+        });
+      } catch (e) {
+        box.innerHTML = '<div class="empty" style="grid-column:1/-1">房间列表加载失败</div>';
+      }
+    }
+
+    U.$$('.game-card').forEach(function (c) {
+      c.addEventListener('click', function () {
+        U.ensureName(function () { SFX.tap(); location.href = U.withShare(c.getAttribute('data-go')); });
+      });
+    });
+    U.$$('.tab').forEach(function (t) {
+      t.addEventListener('click', function () {
+        U.$$('.tab').forEach(function (x) { x.classList.remove('active'); });
+        t.classList.add('active'); renderBoard(t.getAttribute('data-board'));
+      });
+    });
+    U.$$('#roomFilter .chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        U.$$('#roomFilter .chip').forEach(function (x) { x.classList.remove('active'); });
+        chip.classList.add('active'); filterGame = chip.getAttribute('data-game');
+        loadPublicRooms();
+      });
+    });
+    U.$$('#gameFilter .chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        U.$$('#gameFilter .chip').forEach(function (x) { x.classList.remove('active'); });
+        chip.classList.add('active');
+        var tag = chip.getAttribute('data-tag');
+        U.$$('#games .game-card').forEach(function (c) {
+          var t = c.querySelector('.tag');
+          c.style.display = (!tag || (t && t.classList.contains(tag))) ? '' : 'none';
+        });
+      });
+    });
+    function quickJoin() {
+      var code = $('#quickCode').value.trim().toUpperCase();
+      if (code.length < 4) { U.toast('请输入房间码', 'warn'); return; }
+      U.ensureName(async function () {
+        try {
+          var r = await C.getRoom(code);
+          if (!r) { U.toast('找不到房间', 'error'); return; }
+          if (!C.GAMES[r.game]) { U.toast('无法识别该房间的游戏类型', 'warn'); return; }
+          SFX.tap();
+          location.href = U.withShare(r.game + '.html?room=' + code);
+        } catch (e) { U.toast('加入失败：' + (e.message || e), 'error'); }
+      });
+    }
+    $('#quickJoin').addEventListener('click', quickJoin);
+    $('#quickCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') quickJoin(); });
+
+    function quickMatch() {
+      var game = $('#matchGame').value;
+      U.ensureName(async function () {
+        try {
+          var rows = await C.listPublicRooms(game);
+          var pid = C.getPlayer().id;
+          rows = rows.filter(function (r) {
+            if (r.host === pid) return false;
+            if (TWO[game] && r.guest && r.guest !== pid) return false; // 双人房已满
+            return true;
+          });
+          if (!rows.length) {
+            U.toast('暂无可加入的公开房间，去创建一个吧', 'warn');
+            location.href = U.withShare(game + '.html');
+            return;
+          }
+          // 优先真人房，其次 AI 房；同类中优先刚创建的
+          rows.sort(function (a, b) {
+            var ah = String(a.host||'').indexOf('bot_')===0 ? 1 : 0;
+            var bh = String(b.host||'').indexOf('bot_')===0 ? 1 : 0;
+            if (ah !== bh) return ah - bh;
+            return (b.created_at||'').localeCompare(a.created_at||'');
+          });
+          var pick = rows[0];
+          U.toast('匹配到房间 ' + pick.code + '，正在加入…', 'ok'); SFX.tap();
+          location.href = U.withShare(game + '.html?room=' + pick.code);
+        } catch (e) { U.toast('匹配失败：' + (e.message || e), 'error'); }
+      });
+    }
+    $('#quickMatch').addEventListener('click', quickMatch);
+
+    if (window.Personalize) {
+      Personalize.apply();
+      $('#customBtn').addEventListener('click', function () { SFX.tap(); Personalize.open(); });
+      window.addEventListener('gamehall:layout', function () {
+        var chip = $('#gameFilter .chip.active');
+        if (chip) chip.click();
+      });
+    }
+    $('#nameBtn').addEventListener('click', function () {
+      U.showNameModal(function (name) { C.setPlayerName(name); U.toast('昵称已更新', 'ok'); refreshMe(); });
+    });
+    $('#chatBtn').addEventListener('click', function () { SFX.tap(); location.href = U.withShare('chat.html'); });
+    $('#profBtn').addEventListener('click', function () { SFX.tap(); location.href = U.withShare('profile.html'); });
+    $('#adminBtn').addEventListener('click', function () { SFX.tap(); location.href = U.withShare('admin.html'); });
+    $('#spectateBtn').addEventListener('click', function () { SFX.tap(); location.href = U.withShare('spectate.html'); });
+
+    refreshMe(); renderBoard('flappy'); loadPublicRooms();
+    if (window.Bots) {
+      Bots.start(); // 机器人集群：有人开着我方页面就持续运转
+      setTimeout(function(){ Bots.onHumanVisit && Bots.onHumanVisit(); }, 2600); // 真人进站 → 机器人开公开房等你
+    }
+
+    // 大厅聊天室：LOBBY 频道，AI 会接话
+    if (window.ChatRoom) ChatRoom.mount('LOBBY', me.id, me.name);
+
+    // 在线玩家墙：读取真实云端在线状态
+    async function loadOnline(){
+      try{
+        var res = await C.db.from('bot_presence').select('*').eq('online',true).order('bot_id');
+        var bots = res.data || [];
+        $('#onlineCount').innerHTML = '<span class="pulse"></span>' + bots.length + ' 人在线';
+        $('#botWall').innerHTML = bots.map(function(b){
+          var tip = b.activity || '在线';
+          var room = b.room_code ? (' · ' + b.room_code) : '';
+          return '<div class="bot-av" title="'+esc(b.name+' · '+tip+room)+'" data-code="'+esc(b.room_code||'')+'">'+
+            esc(b.avatar||'🙂')+'<span class="dot"></span><span class="nm">'+esc(b.name)+'</span></div>';
+        }).join('') || '<span class="muted tiny">暂无在线玩家</span>';
+        U.$$('#botWall .bot-av').forEach(function(el){
+          el.addEventListener('click', function(){
+            var code = el.getAttribute('data-code');
+            if (code) { location.href = U.withShare(guessGameUrl(code) + '?room=' + code); }
+            else U.toast('正在大厅闲聊，快在聊天框打个招呼吧', 'ok');
+          });
+        });
+      }catch(e){ $('#onlineCount').textContent='在线状态加载失败'; }
+    }
+    function guessGameUrl(code){
+      // 从公开房间列表里找该房间码对应的游戏
+      var r = (window._publicRooms||[]).filter(function(x){return x.code===code;})[0];
+      return r ? r.game + '.html' : 'index.html';
+    }
+    loadOnline(); setInterval(loadOnline, 4000);
+    setInterval(loadPublicRooms, 5000);
+    if (window.Ach) Ach.sync().then(refreshMe).catch(function () {});
+  })();
+  </script>
+</body>
+</html>

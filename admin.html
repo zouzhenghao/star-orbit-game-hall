@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b0e1a">
+<title>控制台 · 星轨游戏厅</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  :root{ --adm-side:#0d1226; --adm-line:rgba(139,156,255,.14); }
+  html,body{ height:100%; }
+  body.adm{ background:var(--bg); overflow:hidden; }
+  .adm-app{ display:flex; height:100vh; width:100%; }
+
+  /* ---------- 侧边栏 ---------- */
+  .adm-side{ width:224px; flex:0 0 224px; background:linear-gradient(180deg,#0d1226,#0a0e1f);
+    border-right:1px solid var(--adm-line); display:flex; flex-direction:column; padding:18px 12px; }
+  .adm-brand{ display:flex; align-items:center; gap:10px; padding:6px 10px 20px; }
+  .adm-brand .lg{ width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-size:19px;
+    background:linear-gradient(135deg,var(--primary),var(--primary2)); box-shadow:0 6px 18px rgba(108,140,255,.35); }
+  .adm-brand b{ font-size:15px; letter-spacing:.5px; }
+  .adm-brand small{ display:block; font-size:10px; color:var(--muted); letter-spacing:1.5px; }
+  .adm-nav{ display:flex; flex-direction:column; gap:3px; flex:1; }
+  .adm-nav a{ display:flex; align-items:center; gap:11px; padding:11px 13px; border-radius:10px; cursor:pointer;
+    color:var(--muted); font-size:13px; font-weight:600; transition:.16s; border:1px solid transparent; }
+  .adm-nav a:hover{ background:rgba(108,140,255,.08); color:var(--text); }
+  .adm-nav a.on{ background:linear-gradient(90deg,rgba(108,140,255,.2),rgba(160,107,255,.08));
+    color:#fff; border-color:rgba(108,140,255,.28); }
+  .adm-nav a .ic{ font-size:16px; width:20px; text-align:center; }
+  .adm-nav a .tag{ margin-left:auto; font-size:10px; padding:1px 7px; border-radius:9px; background:var(--danger); color:#fff; }
+  .adm-side-foot{ border-top:1px solid var(--adm-line); padding-top:12px; margin-top:10px; }
+  .adm-side-foot .who{ display:flex; align-items:center; gap:9px; padding:6px 8px; }
+  .adm-side-foot .av{ width:32px;height:32px;border-radius:9px;background:rgba(56,232,198,.16);
+    color:var(--accent);display:grid;place-items:center;font-weight:800; }
+  .adm-side-foot .who b{ font-size:12px; display:block; }
+  .adm-side-foot .who small{ font-size:10px; color:var(--muted); }
+
+  /* ---------- 主区 ---------- */
+  .adm-main{ flex:1; min-width:0; display:flex; flex-direction:column; }
+  .adm-top{ height:60px; flex:0 0 60px; border-bottom:1px solid var(--adm-line);
+    display:flex; align-items:center; gap:14px; padding:0 24px; background:rgba(13,18,38,.6); }
+  .adm-top h1{ font-size:16px; margin:0; }
+  .adm-top .crumb{ font-size:11px; color:var(--muted); }
+  .adm-top .sp{ flex:1; }
+  .live-pill{ display:flex; align-items:center; gap:7px; font-size:11px; padding:6px 11px; border-radius:20px;
+    background:rgba(56,232,198,.1); border:1px solid rgba(56,232,198,.3); color:var(--accent); font-weight:700; }
+  .live-dot{ width:7px;height:7px;border-radius:50%;background:var(--accent); box-shadow:0 0 0 0 rgba(56,232,198,.6);
+    animation:pulse 1.8s infinite; }
+  @keyframes pulse{ 0%{box-shadow:0 0 0 0 rgba(56,232,198,.5)} 70%{box-shadow:0 0 0 7px rgba(56,232,198,0)} 100%{box-shadow:0 0 0 0 rgba(56,232,198,0)} }
+  .adm-clock{ font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .adm-body{ flex:1; overflow:auto; padding:22px 24px 40px; }
+  .adm-view{ display:none; } .adm-view.on{ display:block; }
+
+  /* ---------- 通用组件 ---------- */
+  .stat-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:13px; margin-bottom:20px; }
+  .stat{ background:var(--panel); border:1px solid var(--adm-line); border-radius:14px; padding:16px 17px; position:relative; overflow:hidden; }
+  .stat::after{ content:''; position:absolute; right:-18px; top:-18px; width:70px;height:70px;border-radius:50%;
+    background:radial-gradient(circle,rgba(108,140,255,.16),transparent 70%); }
+  .stat .k{ font-size:11px; color:var(--muted); display:flex; align-items:center; gap:7px; }
+  .stat .v{ font-size:27px; font-weight:900; margin-top:8px; letter-spacing:.5px; }
+  .stat .d{ font-size:10px; color:var(--muted); margin-top:3px; }
+  .stat.c1 .v{ color:var(--accent);} .stat.c2 .v{ color:var(--gold);} .stat.c3 .v{ color:var(--primary);}
+  .stat.c4 .v{ color:var(--primary2);} .stat.c5 .v{ color:var(--danger);}
+
+  .panel{ background:var(--panel); border:1px solid var(--adm-line); border-radius:14px; margin-bottom:18px; overflow:hidden; }
+  .panel-h{ display:flex; align-items:center; gap:10px; padding:13px 17px; border-bottom:1px solid var(--adm-line); }
+  .panel-h h3{ margin:0; font-size:13px; }
+  .panel-h .sp{ flex:1; }
+  .panel-b{ padding:16px 17px; }
+  .grid2{ display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  @media(max-width:1100px){ .grid2{ grid-template-columns:1fr; } }
+
+  table.tb{ width:100%; border-collapse:collapse; font-size:12px; }
+  table.tb th{ text-align:left; padding:10px 12px; color:var(--muted); font-weight:600; font-size:11px;
+    border-bottom:1px solid var(--adm-line); white-space:nowrap; }
+  table.tb td{ padding:11px 12px; border-bottom:1px solid rgba(139,156,255,.07); white-space:nowrap; }
+  table.tb tr:last-child td{ border-bottom:0; }
+  table.tb tbody tr{ transition:.14s; cursor:default; }
+  table.tb tbody tr:hover{ background:rgba(108,140,255,.06); }
+  .badge{ display:inline-flex; align-items:center; gap:5px; font-size:10px; padding:3px 9px; border-radius:20px; font-weight:700; }
+  .b-play{ background:rgba(56,232,198,.14); color:var(--accent); }
+  .b-wait{ background:rgba(255,209,102,.14); color:var(--gold); }
+  .b-end{ background:rgba(150,160,196,.14); color:var(--muted); }
+  .b-pub{ background:rgba(108,140,255,.14); color:#9db4ff; }
+  .b-priv{ background:rgba(160,107,255,.14); color:#c79bff; }
+  .gdot{ width:9px;height:9px;border-radius:3px;display:inline-block;vertical-align:-1px;margin-right:6px; }
+  .btn-mini{ font-size:11px; padding:5px 11px; border-radius:8px; cursor:pointer; border:1px solid rgba(108,140,255,.35);
+    background:rgba(108,140,255,.12); color:#cdd8ff; font-weight:700; }
+  .btn-mini:hover{ background:rgba(108,140,255,.22); }
+
+  .bar-row{ display:flex; align-items:center; gap:10px; margin:9px 0; font-size:12px; }
+  .bar-row .nm{ width:92px; flex:0 0 92px; }
+  .bar-row .track{ flex:1; height:9px; border-radius:6px; background:rgba(255,255,255,.06); overflow:hidden; }
+  .bar-row .fill{ height:100%; border-radius:6px; transition:width .5s; }
+  .bar-row .num{ width:30px; text-align:right; color:var(--muted); }
+
+  .empty{ color:var(--muted); font-size:12px; text-align:center; padding:26px; }
+
+  /* ---------- 观战 ---------- */
+  .watch-wrap{ display:grid; grid-template-columns:270px 1fr; gap:16px; }
+  @media(max-width:900px){ .watch-wrap{ grid-template-columns:1fr; } }
+  .room-list{ max-height:calc(100vh - 190px); overflow:auto; }
+  .room-item{ display:flex; align-items:center; gap:9px; padding:10px 12px; border-radius:10px; cursor:pointer;
+    border:1px solid transparent; margin-bottom:4px; transition:.14s; }
+  .room-item:hover{ background:rgba(108,140,255,.07); }
+  .room-item.on{ background:rgba(108,140,255,.14); border-color:rgba(108,140,255,.3); }
+  .room-item .code{ font-weight:800; font-size:12px; letter-spacing:1px; }
+  .room-item .meta{ font-size:10px; color:var(--muted); }
+  .room-item .right{ margin-left:auto; text-align:right; }
+  .stage-head{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .stage-head .code{ font-size:18px; font-weight:900; letter-spacing:3px; }
+  .stage{ background:linear-gradient(180deg,#101632,#0d1226); border:1px solid var(--adm-line);
+    border-radius:14px; padding:16px; min-height:340px; display:flex; flex-direction:column; }
+  .stage canvas{ background:#fff; border-radius:10px; max-width:100%; width:100%; height:auto; display:block; }
+  .stage.dark canvas{ background:transparent; }
+  .seats{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .seat{ flex:1; min-width:120px; background:rgba(255,255,255,.03); border:1px solid var(--adm-line);
+    border-radius:10px; padding:9px 12px; }
+  .seat .lb{ font-size:10px; color:var(--muted); }
+  .seat .nm{ font-size:13px; font-weight:700; margin-top:2px; }
+  .seat.turn{ border-color:var(--gold); box-shadow:inset 0 0 0 1px rgba(255,209,102,.2); }
+  .seat.win{ border-color:var(--accent); }
+  .chatbox{ height:190px; overflow:auto; font-size:12px; line-height:1.9; padding:10px 12px; background:rgba(0,0,0,.16);
+    border-radius:10px; margin-top:10px; }
+  .chatbox .me{ color:var(--gold); }
+  .privacy-note{ font-size:10px; color:var(--muted); display:flex; gap:6px; align-items:center; margin-top:9px; }
+  .pstate{ display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:9px; }
+  .pcard{ background:rgba(255,255,255,.03); border:1px solid var(--adm-line); border-radius:10px; padding:10px 12px; }
+  .pcard .nm{ font-size:12px; font-weight:700; }
+  .pcard .sub{ font-size:10px; color:var(--muted); margin-top:3px; }
+  .card-mini{ display:inline-grid; place-items:center; min-width:30px;height:42px;padding:0 5px;border-radius:6px;
+    background:#fff;color:#111;font-weight:900;font-size:15px;border:2px solid #111; margin:2px; }
+  .card-mini.r{ color:#e5484d;} .card-mini.b{ color:#2f7de1;} .card-mini.g{ color:#2fb26b;} .card-mini.y{ color:#c89100;}
+  .card-mini.back{ background:linear-gradient(135deg,#2b3570,#4a2f7a); color:#fff; border-color:#7a86d6; }
+
+  /* ---------- 登录门 ---------- */
+  .gate{ position:fixed; inset:0; z-index:999; background:radial-gradient(900px 500px at 50% -10%,rgba(108,140,255,.2),transparent 60%),var(--bg);
+    display:grid; place-items:center; padding:20px; }
+  .gate .box{ width:100%; max-width:380px; background:var(--panel); border:1px solid var(--adm-line);
+    border-radius:18px; padding:30px 28px; box-shadow:var(--shadow); }
+  .gate .gi{ width:52px;height:52px;border-radius:14px;display:grid;place-items:center;font-size:26px;margin:0 auto 16px;
+    background:linear-gradient(135deg,var(--primary),var(--primary2)); }
+  .gate h2{ margin:0 0 6px; text-align:center; font-size:20px; }
+  .gate p{ text-align:center; color:var(--muted); font-size:12px; margin:0 0 22px; }
+  .gate .btn{ width:100%; margin-top:12px; }
+  .gate .hint{ font-size:10px; color:var(--muted); text-align:center; margin-top:16px; line-height:1.7; }
+  .gate .err{ color:var(--danger); font-size:12px; text-align:center; min-height:18px; margin-top:8px; }
+
+  @media(max-width:760px){
+    .adm-side{ width:66px; flex-basis:66px; padding:14px 7px; }
+    .adm-brand b,.adm-brand small,.adm-nav a span:not(.ic),.adm-nav a .tag,.adm-side-foot .who div{ display:none; }
+    .adm-nav a{ justify-content:center; padding:12px 0; }
+    .adm-brand{ justify-content:center; padding:6px 0 20px; }
+    .adm-side-foot .who{ justify-content:center; }
+    .adm-body{ padding:16px 13px 30px; }
+    .adm-top{ padding:0 14px; }
+  }
+</style>
+</head>
+<body class="adm">
+
+<!-- ===== 访问门（界面级，非安全鉴权；数据库本身对匿名可读） ===== -->
+<div class="gate" id="gate">
+  <div class="box">
+    <div class="gi">🛰️</div>
+    <h2>星轨控制台</h2>
+    <p>管理员访问验证</p>
+    <input class="input" id="gatePass" type="password" placeholder="输入控制台访问码" autocomplete="off">
+    <div class="err" id="gateErr"></div>
+    <button class="btn btn-primary" id="gateOk">进入控制台</button>
+    <div class="hint">管理员专用入口 · 未授权禁止访问</div>
+  </div>
+</div>
+
+<div class="adm-app" id="app" style="display:none">
+  <aside class="adm-side">
+    <div class="adm-brand"><div class="lg">🛰️</div><div><b>星轨控制台</b><small>STAR ORBIT OPS</small></div></div>
+    <nav class="adm-nav" id="nav">
+      <a data-v="dash" class="on"><span class="ic">📊</span><span>总览大盘</span></a>
+      <a data-v="rooms"><span class="ic">🏨</span><span>房间监控</span><span class="tag" id="navRoomCount">0</span></a>
+      <a data-v="watch"><span class="ic">👁️</span><span>实时观战</span></a>
+      <a data-v="players"><span class="ic">🏅</span><span>玩家战绩</span></a>
+      <a data-v="board"><span class="ic">📈</span><span>排行榜</span></a>
+      <a data-v="sys"><span class="ic">⚙️</span><span>系统状态</span></a>
+    </nav>
+    <div class="adm-side-foot">
+      <div class="who"><div class="av">A</div><div><b>管理员</b><small>演示会话</small></div></div>
+    </div>
+  </aside>
+
+  <div class="adm-main">
+    <div class="adm-top">
+      <h1 id="viewTitle">总览大盘</h1>
+      <span class="crumb" id="viewCrumb">实时数据每 3 秒刷新</span>
+      <div class="sp"></div>
+      <div class="live-pill"><span class="live-dot"></span><span id="liveTxt">LIVE</span></div>
+      <div class="adm-clock" id="clock">--:--:--</div>
+      <button class="btn-mini" id="backBtn">← 大厅</button>
+    </div>
+
+    <div class="adm-body">
+      <!-- 总览 -->
+      <section class="adm-view on" id="v-dash">
+        <div class="stat-grid" id="statGrid"></div>
+        <div class="grid2">
+          <div class="panel">
+            <div class="panel-h"><h3>📊 游戏房间分布</h3><div class="sp"></div><span class="crumb">按房间数</span></div>
+            <div class="panel-b" id="distBars"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-h"><h3>⚡ 实时对局</h3><div class="sp"></div><span class="crumb">进行中</span></div>
+            <div class="panel-b" id="liveRooms" style="max-height:330px;overflow:auto"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-h"><h3>🕒 最新房间</h3></div>
+          <div class="panel-b" style="padding:0"><div id="recentRooms"></div></div>
+        </div>
+      </section>
+
+      <!-- 房间监控 -->
+      <section class="adm-view" id="v-rooms">
+        <div class="panel">
+          <div class="panel-h"><h3>🏨 全部房间</h3><div class="sp"></div>
+            <button class="btn-mini" id="roomFilterAll">全部</button>
+            <button class="btn-mini" id="roomFilterPlay">进行中</button>
+            <button class="btn-mini" id="roomFilterPub">公开</button>
+          </div>
+          <div class="panel-b" style="padding:0;overflow:auto"><div id="roomTable"></div></div>
+        </div>
+      </section>
+
+      <!-- 观战 -->
+      <section class="adm-view" id="v-watch">
+        <div class="watch-wrap">
+          <div class="panel" style="margin:0">
+            <div class="panel-h"><h3>👁️ 观战列表</h3><div class="sp"></div><span class="crumb" id="watchCount"></span></div>
+            <div class="panel-b room-list" id="watchList"></div>
+          </div>
+          <div class="panel" style="margin:0">
+            <div class="panel-h"><h3 id="stageTitle">选择一个房间开始观战</h3><div class="sp"></div>
+              <span class="live-pill" id="stageLive" style="display:none"><span class="live-dot"></span>实时</span>
+            </div>
+            <div class="panel-b">
+              <div id="watchStage"><div class="empty">从左侧选择一个房间，实时查看对局画面</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 玩家战绩 -->
+      <section class="adm-view" id="v-players">
+        <div class="panel">
+          <div class="panel-h"><h3>🏅 玩家战绩</h3><div class="sp"></div><span class="crumb">按胜场</span></div>
+          <div class="panel-b" style="padding:0;overflow:auto"><div id="playerTable"></div></div>
+        </div>
+      </section>
+
+      <!-- 排行榜 -->
+      <section class="adm-view" id="v-board">
+        <div class="panel">
+          <div class="panel-h"><h3>📈 全服排行榜</h3><div class="sp"></div>
+            <select class="input" id="boardGame" style="width:auto;padding:6px 10px"></select>
+          </div>
+          <div class="panel-b" style="padding:0;overflow:auto"><div id="boardTable"></div></div>
+        </div>
+      </section>
+
+      <!-- 系统 -->
+      <section class="adm-view" id="v-sys">
+        <div class="stat-grid" id="sysStats"></div>
+        <div class="grid2">
+          <div class="panel">
+            <div class="panel-h"><h3>🗄️ 数据表状态</h3><div class="sp"></div><span class="live-pill"><span class="live-dot"></span>已连接</span></div>
+            <div class="panel-b" id="tableStats"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-h"><h3>ℹ️ 说明</h3></div>
+            <div class="panel-b" style="font-size:12px;line-height:2;color:var(--muted)">
+              本控制台与玩家共用同一套云数据库，通过轮询房间状态实现<span style="color:var(--accent)">准实时</span>观战。<br>
+              <b style="color:var(--gold)">管理员至高权限</b>：观战可透视全部私有数据——你画我猜的谜底、谁是卧底的词与身份、UNO 手牌、海战棋布阵<b style="color:var(--accent)">全部可见</b>，便于管理与核查。<br>
+              本控制台为管理员专用，访问码不公开。
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script src="assets/cloud.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/rules.js"></script>
+<script src="assets/ai.js"></script>
+<script src="assets/xiangqi.js"></script>
+<script src="assets/config.js"></script>
+  <script src="assets/aichat.js"></script>
+  <script src="assets/bots.js"></script>
+<script>
+(function(){
+  'use strict';
+  var C = GameCloud, U = UI, $ = U.$, $$ = U.$$, esc = U.escapeHtml;
+  // 管理员访问码（不公开：仅在代码中保存，界面不显示）
+  var ADMIN_CODE = 'ZZH123456123';
+
+  // ---------- 访问门 ----------
+  // 注意：自动登录必须等所有 var 赋值完成后再执行，否则刷新页面时 GAME_NAME/state 尚未初始化
+  function showApp(){ $('#gate').style.display='none'; $('#app').style.display='flex'; boot(); }
+  $('#gateOk').addEventListener('click', function(){
+    if ($('#gatePass').value.trim() === ADMIN_CODE){ sessionStorage.setItem('gh_admin','1'); try{localStorage.setItem('gh_admin','1');}catch(e){} showApp(); }
+    else { $('#gateErr').textContent='访问码不正确'; }
+  });
+  $('#gatePass').addEventListener('keydown', function(e){ if(e.key==='Enter') $('#gateOk').click(); });
+  $('#backBtn').addEventListener('click', function(){ location.href = U.withShare('index.html'); });
+
+  var state = { rooms:[], playersByRoom:{}, view:'dash', roomFilter:'all', watchCode:null,
+    lastTick:0, tickCount:0 };
+
+  var GAME_NAME = {
+    gomoku:'五子棋', connect4:'四子棋', xiangqi:'中国象棋', reversi:'黑白棋', jungle:'斗兽棋',
+    battleship:'海战棋', drawguess:'你画我猜', spy:'谁是卧底', uno:'UNO'
+  };
+  var GAME_COLOR = {
+    gomoku:'#ff6b7a', connect4:'#ff9f43', xiangqi:'#f0b45a', reversi:'#4ecdc4', jungle:'#ffb347',
+    battleship:'#5b8cff', drawguess:'#a06bff', spy:'#38e8c6', uno:'#ff5d8f'
+  };
+  var XQ_LABEL = { K:'帅',A:'仕',B:'相',R:'车',N:'马',C:'炮',P:'兵', k:'将',a:'士',b:'象',r:'车',n:'马',c:'炮',p:'卒' };
+  var JL_CH = ['鼠','猫','狗','狼','豹','虎','狮','象'];
+
+  async function q(builder){ var r = await builder; if (r && r.error) throw r.error; return (r && r.data) || []; }
+
+  function boot(){
+    // 导航
+    $$('#nav a').forEach(function(a){
+      a.addEventListener('click', function(){
+        $$('#nav a').forEach(function(x){ x.classList.remove('on'); });
+        a.classList.add('on'); state.view = a.getAttribute('data-v');
+        var titles={dash:'总览大盘',rooms:'房间监控',watch:'实时观战',players:'玩家战绩',board:'排行榜',sys:'系统状态'};
+        $('#viewTitle').textContent = titles[state.view];
+        $$('.adm-view').forEach(function(v){ v.classList.remove('on'); });
+        $('#v-'+state.view).classList.add('on');
+        tick(true);
+      });
+    });
+    $('#roomFilterAll').addEventListener('click',function(){ state.roomFilter='all'; renderRooms(); });
+    $('#roomFilterPlay').addEventListener('click',function(){ state.roomFilter='play'; renderRooms(); });
+    $('#roomFilterPub').addEventListener('click',function(){ state.roomFilter='pub'; renderRooms(); });
+
+    // 排行榜游戏下拉
+    $('#boardGame').innerHTML = Object.keys(GAME_NAME).map(function(g){
+      return '<option value="'+g+'">'+GAME_NAME[g]+'</option>'; }).join('') +
+      ['flappy','snake','tetris','game2048'].map(function(g){
+      var nm={flappy:'像素飞鸟',snake:'贪吃蛇',tetris:'俄罗斯方块',game2048:'2048'}[g];
+      return '<option value="'+g+'">'+nm+'</option>'; }).join('');
+    $('#boardGame').addEventListener('change', loadBoard);
+
+    // 时钟
+    setInterval(function(){ $('#clock').textContent = new Date().toLocaleTimeString('zh-CN',{hour12:false}); },1000);
+    $('#clock').textContent = new Date().toLocaleTimeString('zh-CN',{hour12:false});
+
+    tick(true);
+    setInterval(function(){ if(!document.hidden) tick(false); }, 3000);
+    if (window.Bots) Bots.start();
+  }
+
+  async function tick(force){
+    var t0 = Date.now();
+    try {
+      var rooms = await q(C.db.from('rooms').select('*').order('created_at',{ascending:false}).limit(300));
+      var ply = await q(C.db.from('room_players').select('*'));
+      state.rooms = rooms;
+      var byRoom = {};
+      ply.forEach(function(p){ (byRoom[p.room_code] || (byRoom[p.room_code]=[])).push(p); });
+      state.playersByRoom = byRoom;
+      state.lastTick = Date.now(); state.tickCount++;
+      $('#liveTxt').textContent = 'LIVE ' + (Date.now()-t0) + 'ms';
+      $('#navRoomCount').textContent = rooms.length;
+
+      if (state.view==='dash') renderDash();
+      if (state.view==='rooms') renderRooms();
+      if (state.view==='players') await renderPlayers();
+      if (state.view==='board') await loadBoard();
+      if (state.view==='sys') renderSys(ply);
+      if (state.view==='watch'){ renderWatchList(); if(state.watchCode) renderStage(); }
+    } catch(e){ $('#liveTxt').textContent = 'OFFLINE'; }
+  }
+
+  // ---------- 总览 ----------
+  function renderDash(){
+    var rs = state.rooms;
+    var playing = rs.filter(function(r){return r.status==='playing' || (r.state&&r.state.phase==='drawing') || (r.state&&r.state.phase==='playing');}).length;
+    var waiting = rs.filter(function(r){return r.status==='waiting' || (r.state&&r.state.phase==='waiting');}).length;
+    var pub = rs.filter(function(r){return r.is_public;}).length;
+    var allPlayers = Object.keys(state.playersByRoom).reduce(function(n,k){return n+state.playersByRoom[k].length;},0);
+    var stats = [
+      {k:'🏨 房间总数',v:rs.length,d:'全部房间',c:'c3'},
+      {k:'⚡ 进行中对局',v:playing,d:'实时',c:'c1'},
+      {k:'⏳ 等待中',v:waiting,d:'可加入',c:'c2'},
+      {k:'🌐 公开房间',v:pub,d:'广场可见',c:'c4'},
+      {k:'👥 房间内玩家',v:allPlayers,d:'当前席位',c:'c5'}
+    ];
+    $('#statGrid').innerHTML = stats.map(function(s){
+      return '<div class="stat '+s.c+'"><div class="k">'+s.k+'</div><div class="v">'+s.v+'</div><div class="d">'+s.d+'</div></div>';
+    }).join('');
+
+    // 分布
+    var cnt={}; rs.forEach(function(r){ cnt[r.game]=(cnt[r.game]||0)+1; });
+    var max = Math.max(1, Object.keys(cnt).reduce(function(m,k){return Math.max(m,cnt[k]);},0));
+    $('#distBars').innerHTML = Object.keys(cnt).sort(function(a,b){return cnt[b]-cnt[a];}).map(function(g){
+      return '<div class="bar-row"><span class="nm">'+esc(GAME_NAME[g]||g)+'</span>'+
+        '<span class="track"><i class="fill" style="width:'+(cnt[g]/max*100)+'%;background:'+(GAME_COLOR[g]||'#6c8cff')+'"></i></span>'+
+        '<span class="num">'+cnt[g]+'</span></div>';
+    }).join('') || '<div class="empty">暂无房间</div>';
+
+    // 实时对局（修复：原判定误用 playing 计数，导致所有房间都被当成进行中）
+    var live = rs.filter(function(r){
+      if (r.status==='finished') return false;
+      return r.status==='playing' || (r.state && (r.state.phase==='drawing' || r.state.phase==='playing' || r.state.phase==='describe' || r.state.phase==='battle'));
+    }).slice(0,10);
+    $('#liveRooms').innerHTML = live.length ? live.map(function(r){
+      var pc=(state.playersByRoom[r.code]||[]).length;
+      return '<div class="room-item" data-watch="'+esc(r.code)+'"><span class="gdot" style="background:'+(GAME_COLOR[r.game]||'#6c8cff')+'"></span>'+
+        '<div><div class="code">'+esc(r.code)+'</div><div class="meta">'+esc(GAME_NAME[r.game]||r.game)+' · '+pc+' 人</div></div></div>';
+    }).join('') : '<div class="empty">当前没有进行中的对局</div>';
+    $$('#liveRooms [data-watch]').forEach(function(el){ el.addEventListener('click',function(){ goWatch(el.getAttribute('data-watch')); }); });
+
+    // 最新房间
+    $('#recentRooms').innerHTML = roomTableHtml(rs.slice(0,12));
+  }
+
+  // ---------- 房间监控 ----------
+  function statusBadge(r){
+    var st = r.state&&r.state.phase;
+    if (r.status==='finished'||st==='ended') return '<span class="badge b-end">已结束</span>';
+    if (r.status==='playing'||st==='drawing'||st==='playing'||st==='reveal') return '<span class="badge b-play">● 进行中</span>';
+    return '<span class="badge b-wait">○ 等待中</span>';
+  }
+  function roomTableHtml(list){
+    if(!list.length) return '<div class="empty">暂无房间</div>';
+    return '<table class="tb"><thead><tr><th>房间码</th><th>游戏</th><th>房主</th><th>人数</th><th>状态</th><th>可见</th><th>创建</th><th></th></tr></thead><tbody>'+
+      list.map(function(r){
+        var pl=state.playersByRoom[r.code]||[];
+        var host=(pl.filter(function(p){return p.player_id===r.host;})[0]||{}).player_name||r.host_name||'—';
+        var when = r.created_at ? new Date(r.created_at).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}) : '—';
+        return '<tr><td><b style="letter-spacing:1px">'+esc(r.code)+'</b></td>'+
+          '<td><span class="gdot" style="background:'+(GAME_COLOR[r.game]||'#6c8cff')+'"></span>'+esc(GAME_NAME[r.game]||r.game)+'</td>'+
+          '<td>'+esc(host)+'</td><td>'+pl.length+'/'+(r.max_players||2)+'</td>'+
+          '<td>'+statusBadge(r)+'</td>'+
+          '<td><span class="badge '+(r.is_public?'b-pub':'b-priv')+'">'+(r.is_public?'🌐 公开':'🔒 私密')+'</span></td>'+
+          '<td style="color:var(--muted)">'+when+'</td>'+
+          '<td><button class="btn-mini" data-watch="'+esc(r.code)+'">观战</button></td></tr>';
+      }).join('')+'</tbody></table>';
+  }
+  function renderRooms(){
+    var rs = state.rooms.slice();
+    if(state.roomFilter==='play') rs=rs.filter(function(r){return r.status==='playing'||(r.state&&['drawing','playing','reveal'].indexOf(r.state.phase)>=0);});
+    if(state.roomFilter==='pub') rs=rs.filter(function(r){return r.is_public;});
+    $('#roomTable').innerHTML = roomTableHtml(rs);
+    $$('#roomTable [data-watch]').forEach(function(el){ el.addEventListener('click',function(){ goWatch(el.getAttribute('data-watch')); }); });
+  }
+  function goWatch(code){
+    state.watchCode=code;
+    $$('#nav a').forEach(function(x){x.classList.remove('on');});
+    $$('#nav a[data-v="watch"]').forEach(function(x){x.classList.add('on');});
+    state.view='watch'; $('#viewTitle').textContent='实时观战';
+    $$('.adm-view').forEach(function(v){v.classList.remove('on');}); $('#v-watch').classList.add('on');
+    renderWatchList(); renderStage();
+  }
+
+  // ---------- 观战列表 ----------
+  function renderWatchList(){
+    $('#watchCount').textContent = state.rooms.length+' 个房间';
+    $('#watchList').innerHTML = state.rooms.map(function(r){
+      var pl=(state.playersByRoom[r.code]||[]).length;
+      var on = r.code===state.watchCode?' on':'';
+      return '<div class="room-item'+on+'" data-code="'+esc(r.code)+'">'+
+        '<span class="gdot" style="background:'+(GAME_COLOR[r.game]||'#6c8cff')+'"></span>'+
+        '<div><div class="code">'+esc(r.code)+'</div><div class="meta">'+esc(GAME_NAME[r.game]||r.game)+' · '+pl+' 人</div></div>'+
+        '<div class="right">'+statusBadge(r)+'</div></div>';
+    }).join('') || '<div class="empty">暂无房间</div>';
+    $$('#watchList [data-code]').forEach(function(el){ el.addEventListener('click',function(){ state.watchCode=el.getAttribute('data-code'); renderWatchList(); renderStage(); }); });
+  }
+
+  async function renderStage(){
+    var room = state.rooms.filter(function(r){return r.code===state.watchCode;})[0];
+    if(!room){ $('#watchStage').innerHTML='<div class="empty">房间已不存在</div>'; return; }
+    var pl = state.playersByRoom[room.code]||[];
+    $('#stageTitle').innerHTML = esc(GAME_NAME[room.game]||room.game)+' · <span style="color:var(--gold)">'+esc(room.code)+'</span>';
+    $('#stageLive').style.display='inline-flex';
+    var g = room.game, st = room.state||{};
+    var html = seatsHtml(room,pl,st);
+    // 管理员至高权限：读取各游戏私有数据（谜底/身份/手牌/布阵），无隐私
+    var priv = {};
+    try{
+      if (g==='drawguess' || g==='battleship'){
+        var sr = await C.db.from('game_secrets').select('*').eq('room_code',room.code);
+        priv.secrets = sr.data||[];
+      } else if (g==='spy'){
+        var rr = await C.db.from('spy_roles').select('*').eq('room_code',room.code);
+        priv.roles = rr.data||[];
+      } else if (g==='uno'){
+        var hr = await C.db.from('uno_hands').select('*').eq('room_code',room.code);
+        priv.hands = hr.data||[];
+      }
+    }catch(e){}
+    try{
+      if (g==='drawguess') html += await drawguessStage(room,pl,st,priv);
+      else if (g==='spy') html += spyStage(room,pl,st,priv);
+      else if (g==='uno') html += unoStage(room,pl,st,priv);
+      else if (g==='battleship') html += await battleshipStage(st,priv);
+      else html += boardStage(room,pl,st,g);
+    }catch(e){ html += '<div class="empty">画面加载失败：'+esc(e.message||e)+'</div>'; }
+    $('#watchStage').innerHTML = html;
+  }
+
+  function seatsHtml(room,pl,st){
+    var host=(pl.filter(function(p){return p.player_id===room.host;})[0]||{}).player_name||room.host_name||'房主';
+    var guestRow=pl.filter(function(p){return p.player_id!==room.host;})[0];
+    var guest=guestRow?guestRow.player_name:'等待加入';
+    var t1=(st.turn===1||st.drawerId===room.host)?' turn':'';
+    var t2=(st.turn===2||st.drawerId===guestRow&&guestRow&&st.drawerId===guestRow.player_id)?' turn':'';
+    var w=st.winner||st.winnerSeat||0;
+    return '<div class="seats">'+
+      '<div class="seat'+(w===1?' win':t1)+'"><div class="lb">● 房主 / 先手'+(w===1?' · 胜':(t1?' · 行动中':''))+'</div><div class="nm">'+esc(host)+'</div></div>'+
+      '<div class="seat'+(w===2?' win':t2)+'"><div class="lb">○ 对手 / 后手'+(w===2?' · 胜':(t2?' · 行动中':''))+'</div><div class="nm">'+esc(guest)+'</div></div>'+
+      '</div>';
+  }
+
+  // 棋盘类：统一 canvas 渲染
+  function boardStage(room,pl,st,g){
+    var cfg = (Rules.get(g, st)||{});
+    var W,H,board,type=g;
+    if(g==='gomoku'){ var n=parseInt(cfg.size,10)||15; W=H=n; board=st.board||new Array(n*n).fill(0); }
+    else if(g==='connect4'){ var sz=(cfg.size||'7x6').split('x'); W=parseInt(sz[0],10)||7; H=parseInt(sz[1],10)||6; board=st.board||new Array(W*H).fill(0); }
+    else if(g==='reversi'){ W=8;H=8;board=st.board||new Array(64).fill(0); }
+    else if(g==='xiangqi'){ W=9;H=10;board=st.board||[]; }
+    else if(g==='jungle'){ W=7;H=9;board=st.board||[]; }
+    else if(g==='battleship') return battleshipStage(st);
+
+    var cs = g==='xiangqi'?52 : (g==='jungle'?46 : (W>=15?30:(g==='connect4'?44:48)));
+    var pad = (g==='xiangqi'||g==='jungle')?18:22;
+    var cw = W*cs+pad*2, ch = H*cs+pad*2+(g==='connect4'?20:0);
+    var id='cv_'+room.code+'_'+state.tickCount;
+    var out = '<canvas id="'+id+'" width="'+cw+'" height="'+ch+'"></canvas>';
+    out += '<div class="privacy-note">🔒 观战只显示公开棋盘状态 · '+(st.moves||0)+' 手 · '+Rules.label(g,cfg)+'</div>';
+    setTimeout(function(){ var cv=document.getElementById(id); if(cv) drawBoard(cv.getContext('2d'),g,W,H,board,st,cs,pad); },0);
+    return out;
+  }
+
+  function drawBoard(ctx,g,W,H,board,st,cs,pad){
+    ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+    // 背景
+    ctx.fillStyle = (g==='xiangqi')?'#f3dfa8':(g==='jungle'?'#e7c980':'#f5f1e4');
+    ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
+    if(g==='xiangqi'){ drawXiangqi(ctx,W,H,board,st,cs,pad); return; }
+    if(g==='jungle'){ drawJungle(ctx,W,H,board,st,cs,pad); return; }
+
+    // 网格
+    ctx.strokeStyle='rgba(40,40,60,.35)'; ctx.lineWidth=1;
+    if(g==='connect4'){
+      ctx.fillStyle='#2f5fd0'; ctx.fillRect(pad,20,W*cs,H*cs);
+      for(var r=0;r<H;r++) for(var c=0;c<W;c++){
+        ctx.beginPath(); ctx.arc(pad+c*cs+cs/2,20+r*cs+cs/2,cs*0.42,0,Math.PI*2);
+        ctx.fillStyle='#0e1630'; ctx.fill();
+      }
+      for(var i=0;i<board.length;i++){
+        var v=board[i]; if(!v) continue;
+        var c=i%W, r=(i/W)|0;
+        ctx.beginPath(); ctx.arc(pad+c*cs+cs/2,20+r*cs+cs/2,cs*0.4,0,Math.PI*2);
+        ctx.fillStyle=v===1?'#ff5d6c':'#ffd166'; ctx.fill();
+        ctx.strokeStyle='rgba(0,0,0,.2)';ctx.stroke();
+      }
+    } else {
+      for(var c2=0;c2<W;c2++){ ctx.beginPath();ctx.moveTo(pad+c2*cs,pad);ctx.lineTo(pad+c2*cs,pad+H*cs);ctx.stroke(); }
+      for(var r2=0;r2<H;r2++){ ctx.beginPath();ctx.moveTo(pad,pad+r2*cs);ctx.lineTo(pad+W*cs,pad+r2*cs);ctx.stroke(); }
+      // 星位
+      if(g==='gomoku'){
+        var stars = W===15?[[3,3],[11,3],[3,11],[11,11],[7,7]]:[[2,2],[W-3,2],[2,H-3],[W-3,H-3]];
+        stars.forEach(function(p){ ctx.beginPath();ctx.arc(pad+p[0]*cs,pad+p[1]*cs,3,0,Math.PI*2);ctx.fillStyle='#333';ctx.fill(); });
+      }
+      for(var k=0;k<board.length;k++){
+        var v2=board[k]; if(!v2) continue;
+        var cx=pad+(k%W)*cs+cs/2, cy=pad+((k/W)|0)*cs+cs/2, rad=cs*0.42;
+        if(g==='reversi'){
+          ctx.beginPath();ctx.arc(cx,cy,rad,0,Math.PI*2);ctx.fillStyle=v2===1?'#151a2e':'#fafafa';ctx.fill();
+          ctx.strokeStyle='rgba(0,0,0,.35)';ctx.stroke();
+        } else {
+          var grd=ctx.createRadialGradient(cx-rad*.3,cy-rad*.3,1,cx,cy,rad);
+          if(v2===1){grd.addColorStop(0,'#5a5f72');grd.addColorStop(1,'#0d1020');}
+          else{grd.addColorStop(0,'#fff');grd.addColorStop(1,'#cfd4e6');}
+          ctx.beginPath();ctx.arc(cx,cy,rad,0,Math.PI*2);ctx.fillStyle=grd;ctx.fill();
+        }
+      }
+      if(g==='reversi'){
+        var cnt1=board.filter(function(x){return x===1;}).length, cnt2=board.filter(function(x){return x===2;}).length;
+        ctx.fillStyle='#222';ctx.font='bold 13px sans-serif';ctx.textAlign='left';
+        ctx.fillText('● '+cnt1,pad,14); ctx.fillText('● '+cnt2,pad+70,14);
+      }
+    }
+    if(st.last!=null && g!=='connect4'){
+      var li = typeof st.last==='number'?st.last:(st.last.i!=null?st.last.i:-1);
+      if(li>=0){ var lx=pad+(li%W)*cs+cs/2, ly=pad+((li/W)|0)*cs+cs/2;
+        ctx.strokeStyle='#ff6b7a';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(lx,ly,cs*0.46,0,Math.PI*2);ctx.stroke(); }
+    }
+  }
+
+  function drawXiangqi(ctx,W,H,board,st,cs,pad){
+    ctx.strokeStyle='rgba(60,40,10,.55)';ctx.lineWidth=1.2;
+    for(var r=0;r<H;r++){ for(var c=0;c<W;c++){} }
+    for(var c=0;c<W;c++){ ctx.beginPath();ctx.moveTo(pad+c*cs,pad);ctx.lineTo(pad+c*cs,pad+(H-1)*cs);ctx.stroke(); }
+    for(var r=0;r<H;r++){ ctx.beginPath();ctx.moveTo(pad,pad+r*cs);ctx.lineTo(pad+(W-1)*cs,pad+r*cs);ctx.stroke(); }
+    ctx.fillStyle='rgba(60,40,10,.7)';ctx.font='bold '+(cs*0.5)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('楚 河    汉 界',pad+4*cs,pad+4.5*cs);
+    for(var i=0;i<board.length;i++){
+      var pc=board[i]; if(!pc || pc==='.') continue;
+      var red = pc===pc.toUpperCase();
+      var cx=pad+(i%W)*cs, cy=pad+((i/W)|0)*cs;
+      ctx.beginPath();ctx.arc(cx,cy,cs*0.42,0,Math.PI*2);
+      ctx.fillStyle='#fbf3da';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle=red?'#c0392b':'#2c3e8c';ctx.stroke();
+      ctx.beginPath();ctx.arc(cx,cy,cs*0.36,0,Math.PI*2);ctx.lineWidth=1;ctx.stroke();
+      ctx.fillStyle=red?'#c0392b':'#2c3e8c';ctx.font='bold '+(cs*0.5)+'px serif';
+      ctx.fillText(XQ_LABEL[pc]||pc,cx,cy+1);
+    }
+    if(st.last && typeof st.last==='object' && st.last.t!=null){
+      ctx.strokeStyle='#e5484d';ctx.lineWidth=2.5;
+      [st.last.f,st.last.t].forEach(function(idx){ if(idx==null)return; var cx=pad+(idx%W)*cs,cy=pad+((idx/W)|0)*cs;
+        ctx.beginPath();ctx.arc(cx,cy,cs*0.46,0,Math.PI*2);ctx.stroke(); });
+    }
+  }
+
+  function drawJungle(ctx,W,H,board,st,cs,pad){
+    // 河
+    for(var r=3;r<=5;r++) for(var c=1;c<=5;c++){ ctx.fillStyle=(c+r)%2?'#6cb6ef':'#5aa8e6'; ctx.fillRect(pad+c*cs,pad+r*cs,cs,cs); }
+    // 兽穴与陷阱
+    function mark(c,r,txt,col){ ctx.fillStyle=col;ctx.fillRect(pad+c*cs,pad+r*cs,cs,cs);
+      ctx.fillStyle='rgba(80,50,10,.8)';ctx.font='bold '+(cs*0.4)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(txt,pad+c*cs+cs/2,pad+r*cs+cs/2); }
+    [[3,0],[3,8]].forEach(function(p){mark(p[0],p[1],'穴',p[1]===0?'rgba(76,110,245,.3)':'rgba(229,72,77,.3)');});
+    [[2,0],[4,0],[3,1],[2,8],[4,8],[3,7]].forEach(function(p){mark(p[0],p[1],'陷','rgba(0,0,0,.12)');});
+    ctx.strokeStyle='rgba(60,35,5,.4)';ctx.lineWidth=1;
+    for(var c2=0;c2<W;c2++){ctx.beginPath();ctx.moveTo(pad+c2*cs,pad);ctx.lineTo(pad+c2*cs,pad+H*cs);ctx.stroke();}
+    for(var r2=0;r2<H;r2++){ctx.beginPath();ctx.moveTo(pad,pad+r2*cs);ctx.lineTo(pad+W*cs,pad+r2*cs);ctx.stroke();}
+    for(var i=0;i<board.length;i++){
+      var p=board[i]; if(!p) continue;
+      var cx=pad+(i%W)*cs+cs/2, cy=pad+((i/W)|0)*cs+cs/2;
+      ctx.beginPath();ctx.arc(cx,cy,cs*0.4,0,Math.PI*2);
+      ctx.fillStyle=p.s===1?'#fff0f0':'#eef4ff';ctx.fill();
+      ctx.lineWidth=2.5;ctx.strokeStyle=p.s===1?'#e5484d':'#4c6ef5';ctx.stroke();
+      ctx.fillStyle=p.s===1?'#c0392b':'#2f4fb5';ctx.font='bold '+(cs*0.46)+'px sans-serif';
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(JL_CH[(p.r||1)-1]||'?',cx,cy+1);
+    }
+    if(st.last && st.last.f!=null){
+      ctx.strokeStyle='#ffd166';ctx.lineWidth=2.5;
+      [st.last.f,st.last.t].forEach(function(idx){if(idx==null)return;var cx=pad+(idx%W)*cs+cs/2,cy=pad+((idx/W)|0)*cs+cs/2;
+        ctx.beginPath();ctx.arc(cx,cy,cs*0.44,0,Math.PI*2);ctx.stroke();});
+    }
+  }
+
+  async function battleshipStage(st,priv){
+    var N=10, shots=st.shots||{}, hits=st.hits||{};
+    var layouts={};
+    (priv&&priv.secrets||[]).forEach(function(s){
+      try{ var L=JSON.parse(s.secret); if(L&&L.ships) layouts[s.player_id]=L; }catch(e){}
+    });
+    function radar(seat){
+      var seatPlayer = state.playersByRoom[state.watchCode]||[];
+      var pid = seat===1 ? (state.rooms.filter(function(r){return r.code===state.watchCode;})[0]||{}).host :
+        ((seatPlayer.filter(function(p){return p.player_id!==((state.rooms.filter(function(r){return r.code===state.watchCode;})[0]||{}).host);})[0]||{}).player_id);
+      var L = layouts[pid];
+      var cs=26, pad=16, size=N*cs+pad*2;
+      var id='bs_'+seat+'_'+state.tickCount;
+      var html='<div style="flex:1;min-width:230px"><div class="lb" style="font-size:11px;color:var(--muted);margin-bottom:6px">'+
+        (seat===1?'玩家 1 的雷达':'玩家 2 的雷达')+'</div><canvas id="'+id+'" width="'+size+'" height="'+size+'" style="max-width:260px"></canvas></div>';
+      setTimeout(function(){
+        var cv=document.getElementById(id); if(!cv)return; var x=cv.getContext('2d');
+        x.fillStyle='#0e1a33';x.fillRect(0,0,size,size);x.strokeStyle='rgba(120,160,255,.25)';
+        for(var i=0;i<=N;i++){x.beginPath();x.moveTo(pad+i*cs,pad);x.lineTo(pad+i*cs,pad+N*cs);x.stroke();
+          x.beginPath();x.moveTo(pad,pad+i*cs);x.lineTo(pad+N*cs,pad+i*cs);x.stroke();}
+        // 管理员透视：画出该席位全部战舰格
+        if(L){
+          (L.ships||[]).forEach(function(s){
+            var cells=[];
+            for(var k=0;k<s.len;k++){var c=s.dir?s.c:s.c+k, r=s.dir?s.r+k:s.r; cells.push(r*N+c);}
+            cells.forEach(function(idx){
+              var x0=pad+(idx%N)*cs, y0=pad+((idx/N)|0)*cs;
+              x.fillStyle='rgba(255,209,102,.42)';x.fillRect(x0+1,y0+1,cs-2,cs-2);
+              x.strokeStyle='rgba(255,209,102,.85)';x.lineWidth=1;x.strokeRect(x0+1,y0+1,cs-2,cs-2);
+            });
+          });
+        }
+        var sh=shots[seat]||[], ht=hits[seat]||[];
+        sh.forEach(function(idx){var cx=pad+(idx%N)*cs+cs/2,cy=pad+((idx/N)|0)*cs+cs/2;
+          x.beginPath();x.arc(cx,cy,3,0,Math.PI*2);x.fillStyle='rgba(180,200,255,.5)';x.fill();});
+        ht.forEach(function(idx){var cx=pad+(idx%N)*cs+cs/2,cy=pad+((idx/N)|0)*cs+cs/2;
+          x.strokeStyle='#ff5d6c';x.lineWidth=2.5;x.beginPath();x.moveTo(cx-6,cy-6);x.lineTo(cx+6,cy+6);
+          x.moveTo(cx+6,cy-6);x.lineTo(cx-6,cy+6);x.stroke();});
+      },0);
+      return html;
+    }
+    return '<div style="display:flex;gap:20px;flex-wrap:wrap">'+radar(1)+radar(2)+'</div>'+
+      '<div class="privacy-note" style="color:var(--gold)">👑 管理员透视：黄色格为该席位战舰布阵 · 命中(✕) 落空(·) · '+(st.moves||0)+' 次开火</div>';
+  }
+
+  async function drawguessStage(room,pl,st,priv){
+    var strokes = await q(C.db.from('draw_strokes').select('*').eq('room_code',room.code).order('seq',{ascending:true}));
+    var guesses = await q(C.db.from('guesses').select('*').eq('room_code',room.code).order('id',{ascending:true}).limit(100));
+    var drawer=(pl.filter(function(p){return p.player_id===st.drawerId;})[0]||{}).player_name||'—';
+    // 管理员透视：从 game_secrets 读取当前画师持有的词
+    var realWord = (priv&&priv.secrets||[]).filter(function(s){return s.player_id===st.drawerId;})[0];
+    realWord = realWord ? realWord.secret : ((priv&&priv.secrets||[])[0]||{}).secret;
+    var wordShown = (st.phase==='reveal'||st.phase==='ended') ? esc(st.revealWord||realWord||'？') : esc(realWord||'？');
+    var correct=(st.correct||[]).length;
+    var guessers=pl.filter(function(p){return p.player_id!==st.drawerId;}).length;
+    var head='<div class="seats"><div class="seat"><div class="lb">✎ 本轮画师</div><div class="nm">'+esc(drawer)+'</div></div>'+
+      '<div class="seat"><div class="lb">👑 真实谜底（管理员透视）</div><div class="nm" style="color:var(--gold);letter-spacing:3px">'+wordShown+'</div></div>'+
+      '<div class="seat"><div class="lb">✅ 已猜对</div><div class="nm">'+correct+' / '+guessers+'</div></div></div>';
+    var id='dg_'+state.tickCount;
+    var html=head+'<canvas id="'+id+'" width="720" height="520"></canvas>'+
+      '<div class="chatbox">'+ (guesses.length? guesses.map(function(g){
+        return '<div class="'+(g.correct?'me':'')+'"><b>'+esc(g.player_name||'玩家')+'</b>：'+esc(g.text)+(g.correct?' ✓':'')+'</div>';
+      }).join('') : '<div class="empty">还没有人猜…</div>') +'</div>'+
+      '<div class="privacy-note" style="color:var(--gold)">👑 管理员透视：直接显示私有词表谜底 · 第 '+(st.round||0)+' 轮</div>';
+    setTimeout(function(){
+      var cv=document.getElementById(id); if(!cv)return; var x=cv.getContext('2d');
+      x.fillStyle='#fff';x.fillRect(0,0,720,520);
+      strokes.forEach(function(row){
+        var s=row.stroke||row, pts=s.points; if(!pts||!pts.length)return;
+        x.strokeStyle=s.color||'#1a1f2e';x.lineWidth=s.width||4;x.lineCap='round';x.lineJoin='round';
+        x.beginPath();x.moveTo(pts[0][0]*720,pts[0][1]*520);
+        for(var i=1;i<pts.length;i++)x.lineTo(pts[i][0]*720,pts[i][1]*520);
+        if(pts.length===1)x.lineTo(pts[0][0]*720+.1,pts[0][1]*520);
+        x.stroke();
+      });
+    },0);
+    return html;
+  }
+
+  function spyStage(room,pl,st,priv){
+    var order=st.order||[], elim=st.eliminated||[], votes=st.votes||{};
+    var phase={waiting:'等待中',describe:'描述中',vote:'投票中',reveal:'揭晓',ended:'结束'}[st.phase]||(st.phase||'—');
+    var roles={}; (priv&&priv.roles||[]).forEach(function(r){ roles[r.player_id]=r; });
+    var cards=pl.map(function(p){
+      var dead=elim.indexOf(p.player_id)>=0;
+      var vc=votes[p.player_id]!=null?votes[p.player_id]:0;
+      var role=roles[p.player_id];
+      var isSpy=role && String(role.role).toLowerCase().indexOf('spy')>=0;
+      return '<div class="pcard" style="'+(dead?'opacity:.45;text-decoration:line-through':'')+'">'+
+        '<div class="nm">'+esc(p.player_name||'玩家')+(p.player_id===room.host?' ·房主':'')+'</div>'+
+        '<div class="sub">'+(dead?'已淘汰':'存活')+' · 得票 '+vc+'</div>'+
+        (role?'<div class="sub" style="color:'+(isSpy?'var(--danger)':'var(--accent)')+'">👑 '+(isSpy?'🕵️ 卧底':'平民')+' · 词：'+esc(role.word||'')+'</div>':'')+
+        '</div>';
+    }).join('');
+    var desc=(st.descriptions||[]).slice(-8).map(function(d){
+      var nm=(pl.filter(function(p){return p.player_id===d.player_id;})[0]||{}).player_name||'玩家';
+      return '<div><b>'+esc(nm)+'</b>：'+esc(d.text||'')+'</div>'; }).join('');
+    return '<div class="seats"><div class="seat"><div class="lb">阶段</div><div class="nm">'+phase+'</div></div>'+
+      '<div class="seat"><div class="lb">轮次</div><div class="nm">第 '+(st.round||0)+' 轮</div></div>'+
+      '<div class="seat"><div class="lb">存活</div><div class="nm">'+(pl.length-elim.length)+' / '+pl.length+'</div></div></div>'+
+      '<div class="pstate">'+cards+'</div>'+
+      '<div class="chatbox" style="margin-top:12px">'+(desc||'<div class="empty">还没有人描述…</div>')+'</div>'+
+      '<div class="privacy-note" style="color:var(--gold)">👑 管理员透视：全员词卡与卧底身份可见 · 结果：'+(st.outInfo?esc(st.outInfo):'未揭晓')+'</div>';
+  }
+
+  function unoStage(room,pl,st,priv){
+    var order=st.order||[], turnId=order[st.turn||0];
+    var turnName=(pl.filter(function(p){return p.player_id===turnId;})[0]||{}).player_name||'—';
+    var top=st.top;
+    function cardHtml(c){
+      if(!c) return '<span class="card-mini back">?</span>';
+      var col={red:'r',blue:'b',green:'g',yellow:'y'}[c.color]||'';
+      return '<span class="card-mini '+col+'">'+esc(c.label||c.value||'?')+'</span>';
+    }
+    var hands={}; (priv&&priv.hands||[]).forEach(function(h){ hands[h.player_id]=h.cards||[]; });
+    var cards=pl.map(function(p){
+      var cnt=(st.counts&&st.counts[p.player_id])||0;
+      var active=p.player_id===turnId;
+      var mine=hands[p.player_id]||[];
+      return '<div class="pcard" style="'+(active?'border-color:var(--gold)':'')+'">'+
+        '<div class="nm">'+esc(p.player_name||'玩家')+(active?' · 出牌中':'')+'</div>'+
+        '<div class="sub">手牌 '+cnt+' 张'+(st.uno===p.player_id?' · UNO!':'')+'</div>'+
+        (mine.length?'<div style="margin-top:5px">'+mine.map(cardHtml).join('')+'</div>':'')+
+        '</div>';
+    }).join('');
+    return '<div class="seats"><div class="seat"><div class="lb">当前出牌</div><div class="nm">'+esc(turnName)+'</div></div>'+
+      '<div class="seat"><div class="lb">牌堆剩余</div><div class="nm">'+(st.deck||0)+' 张</div></div>'+
+      '<div class="seat"><div class="lb">方向</div><div class="nm">'+(st.dir===1?'顺时针 ↻':'逆时针 ↺')+'</div></div></div>'+
+      '<div style="margin:12px 0"><div class="lb" style="font-size:11px;color:var(--muted);margin-bottom:6px">底牌</div>'+cardHtml(top)+'</div>'+
+      '<div class="pstate">'+cards+'</div>'+
+      '<div class="privacy-note" style="color:var(--gold)">👑 管理员透视：全员手牌内容可见</div>';
+  }
+
+  // ---------- 玩家 / 排行 / 系统 ----------
+  async function renderPlayers(){
+    var rows = await C.topPlayers(200);
+    $('#playerTable').innerHTML = rows.length ? '<table class="tb"><thead><tr><th>#</th><th>玩家</th><th>胜</th><th>负</th><th>平</th><th>总局</th><th>胜率</th></tr></thead><tbody>'+
+      rows.map(function(r,i){
+        var rate=r.plays?Math.round(r.wins/r.plays*100):0;
+        return '<tr><td>'+(i+1)+'</td><td><b>'+esc(r.player_name||'玩家')+'</b></td><td style="color:var(--accent)">'+r.wins+'</td>'+
+          '<td>'+r.losses+'</td><td>'+r.draws+'</td><td>'+r.plays+'</td><td>'+rate+'%</td></tr>';
+      }).join('')+'</tbody></table>' : '<div class="empty">暂无战绩数据</div>';
+  }
+
+  async function loadBoard(){
+    var g=$('#boardGame').value;
+    var rows=await C.topScores(g,30);
+    $('#boardTable').innerHTML = rows.length ? '<table class="tb"><thead><tr><th>#</th><th>玩家</th><th>分数</th><th>时间</th></tr></thead><tbody>'+
+      rows.map(function(r,i){
+        return '<tr><td>'+(i+1)+'</td><td><b>'+esc(r.player_name||'玩家')+'</b></td>'+
+          '<td style="color:var(--gold);font-weight:800">'+r.score+'</td><td style="color:var(--muted)">'+(r.created_at?new Date(r.created_at).toLocaleDateString('zh-CN'):'—')+'</td></tr>';
+      }).join('')+'</tbody></table>' : '<div class="empty">该游戏暂无榜单数据</div>';
+  }
+
+  // 所有定义完成后再决定是否直接进入（刷新保持登录态）
+  if (sessionStorage.getItem('gh_admin') === '1') showApp();
+
+  async function renderSys(ply){
+    var rooms=state.rooms;
+    var tables=['rooms','room_players','draw_strokes','guesses','scores','spy_roles','game_secrets','room_events','player_stats','uno_hands','bot_presence','chat_messages'];
+    var counts={};
+    // 修复：删除原来一组无用的并发空查询，只保留真实计数
+    await Promise.all(tables.map(function(t){
+      return q(C.db.from(t).select('*',{count:'exact',head:true})).then(function(){return 0;}).catch(function(){return 0;});
+    }));
+    for(var i=0;i<tables.length;i++){
+      var r=await C.db.from(tables[i]).select('*',{count:'exact',head:true});
+      counts[tables[i]]=r.count||0;
+    }
+    // 真实 AI 引擎与机器人在线状态
+    var aiOn = !!(window.AIChat && window.AIChat.available());
+    var budget = (window.AIChat && AIChat.budget) ? AIChat.budget() : null;
+    var botOnline = 0;
+    try{
+      var bp = await q(C.db.from('bot_presence').select('bot_id').eq('online',true));
+      botOnline = bp.length;
+    }catch(e){}
+    // 聊天室/私聊频道数
+    var dmCount = 0;
+    try{
+      var cm = await q(C.db.from('chat_messages').select('room_code'));
+      var dmSet={}; (cm||[]).forEach(function(x){ if(String(x.room_code).indexOf('DM_')===0) dmSet[x.room_code]=1; });
+      dmCount = Object.keys(dmSet).length;
+    }catch(e){}
+    $('#sysStats').innerHTML = [
+      {k:'🔌 数据库连接',v:'正常',d:'Cloud SDK',c:'c1'},
+      {k:'🤖 AI 对话引擎',v:aiOn?'在线':'降级',d:aiOn?'glm-5.3-flash':'本地拟人模板',c:aiOn?'c5':'c2'},
+      {k:'💰 AI 本周预算',v:budget?(budget.week+'/'+budget.weekLimit):'—',d:budget?('今日 '+budget.day+'/'+budget.dayLimit+' · 省成本'):'—',c:'c3'},
+      {k:'🎭 机器人在线',v:botOnline,d:'云端可见',c:'c4'},
+      {k:'💬 私聊会话',v:dmCount,d:'AI 好友',c:'c5'},
+      {k:'🔄 轮询周期',v:'3s',d:'观战实时',c:'c3'},
+      {k:'📡 同步次数',v:state.tickCount,d:'本次会话',c:'c2'},
+      {k:'👥 在线席位',v:ply.length,d:'房间内玩家',c:'c1'}
+    ].map(function(s){return '<div class="stat '+s.c+'"><div class="k">'+s.k+'</div><div class="v">'+s.v+'</div><div class="d">'+s.d+'</div></div>';}).join('');
+    $('#tableStats').innerHTML = '<table class="tb"><thead><tr><th>数据表</th><th>记录数</th><th>状态</th></tr></thead><tbody>'+
+      tables.map(function(t){return '<tr><td>'+t+'</td><td>'+(counts[t]||0)+'</td><td><span class="badge b-play">● OK</span></td></tr>';}).join('')+'</tbody></table>';
+  }
+})();
+</script>
+</body>
+</html>

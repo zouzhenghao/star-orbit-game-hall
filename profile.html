@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e1a">
+  <title>我的战绩 · 星轨游戏厅</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <div class="narrow">
+    <div class="topbar">
+      <div class="brand"><div class="logo">🏆</div><div>我的战绩<small>PROFILE &amp; ACHIEVEMENTS</small></div></div>
+      <button class="icon-btn" id="backBtn" title="返回大厅">⌂</button>
+    </div>
+
+    <div class="card">
+      <div class="prof-head">
+        <div class="prof-ava" id="ava">🙂</div>
+        <div style="flex:1">
+          <div style="font-size:19px;font-weight:800" id="pname">玩家</div>
+          <div class="muted tiny" id="psub">点击昵称可修改</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="renameBtn">改昵称</button>
+      </div>
+      <div class="stat-row">
+        <div class="stat-box"><b id="sWins">0</b><span>胜场</span></div>
+        <div class="stat-box"><b id="sPlays">0</b><span>对局</span></div>
+        <div class="stat-box"><b id="sRate">0%</b><span>胜率</span></div>
+        <div class="stat-box"><b id="sAch">0</b><span>成就</span></div>
+      </div>
+      <div class="muted tiny" style="margin-top:10px" id="streakLine"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span class="bar"></span>成就徽章 <span class="muted tiny" id="achCount"></span></div>
+      <div class="ach-grid" id="achGrid"><div class="empty">加载中…</div></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span class="bar"></span>各游戏战绩</div>
+      <div id="gameStats"><div class="empty">还没有对战记录，去玩一局吧</div></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><span class="bar"></span>全服胜场榜</div>
+      <div id="topPlayers"><div class="empty">加载中…</div></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+  <script src="assets/cloud.js"></script>
+  <script src="assets/audio.js"></script>
+  <script src="assets/common.js"></script>
+  <script src="assets/achievements.js"></script>
+  <script>
+  (function () {
+    var C = GameCloud, U = UI, $ = U.$, esc = U.escapeHtml, A = Ach;
+
+    function paintHead() {
+      var p = C.getPlayer();
+      var name = p.name || '玩家';
+      $('#pname').textContent = name;
+      $('#ava').textContent = Array.from(name)[0] || '🙂';
+      var s = A.summary();
+      $('#sWins').textContent = s.totalWins;
+      $('#sPlays').textContent = s.totalPlays;
+      $('#sRate').textContent = s.rate + '%';
+      var list = A.list(), done = list.filter(function (a) { return a.done; }).length;
+      $('#sAch').textContent = done + '/' + list.length;
+      $('#achCount').textContent = '已解锁 ' + done + ' / ' + list.length;
+      var extra = [];
+      if (s.streak > 1) extra.push('当前 ' + s.streak + ' 连胜 🔥');
+      if (s.bestStreak > 1) extra.push('最高连胜 ' + s.bestStreak);
+      if (s.bestRank) extra.push('冲榜最高排名 #' + s.bestRank);
+      $('#streakLine').textContent = extra.join(' · ');
+      $('#psub').textContent = p.name ? '战绩已同步云端' : '还没有昵称，点右侧设置一个';
+    }
+
+    function paintAch() {
+      var list = A.list().slice().sort(function (a, b) {
+        if (a.done !== b.done) return a.done ? -1 : 1;
+        return (b.cur / b.max) - (a.cur / a.max);
+      });
+      $('#achGrid').innerHTML = list.map(function (a) {
+        var pct = Math.round(a.cur * 100 / a.max);
+        return '<div class="ach ' + (a.done ? 'done' : 'locked') + '">' +
+          '<div class="ach-ic">' + a.icon + '</div>' +
+          '<div class="ach-n">' + esc(a.name) + '</div>' +
+          '<div class="ach-d">' + esc(a.desc) + '</div>' +
+          '<div class="ach-bar"><i style="width:' + pct + '%"></i></div>' +
+          '<div class="ach-pt">' + (a.done ? '已解锁' : a.cur + ' / ' + a.max) + '</div>' +
+          '</div>';
+      }).join('');
+    }
+
+    function paintGames() {
+      var s = A.summary();
+      var rows = [];
+      A.BATTLE_GAMES.forEach(function (g) {
+        var r = s.stats[g];
+        if (!r || !r.plays) return;
+        var meta = C.GAMES[g] || { name: g, emoji: '🎲' };
+        var rate = Math.round((r.wins || 0) * 100 / r.plays);
+        rows.push('<div class="gt-row"><div class="ic">' + meta.emoji + '</div>' +
+          '<div class="nm">' + esc(meta.name) + '</div>' +
+          '<div class="mt">' + r.wins + '胜 ' + r.losses + '负' + (r.draws ? ' ' + r.draws + '平' : '') +
+          ' · 胜率 ' + rate + '%</div></div>');
+      });
+      A.RANK_GAMES.forEach(function (g) {
+        var best = s.best[g];
+        if (!best) return;
+        var meta = C.GAMES[g] || { name: g, emoji: '🎲' };
+        rows.push('<div class="gt-row"><div class="ic">' + meta.emoji + '</div>' +
+          '<div class="nm">' + esc(meta.name) + '</div>' +
+          '<div class="mt">最佳 ' + best + ' 分</div></div>');
+      });
+      $('#gameStats').innerHTML = rows.length ? rows.join('') :
+        '<div class="empty">还没有战绩，去玩一局吧</div>';
+    }
+
+    function paintTop() {
+      C.topPlayers(15).then(function (rows) {
+        var el = $('#topPlayers');
+        if (!rows.length) { el.innerHTML = '<div class="empty">还没有人上榜</div>'; return; }
+        var me = C.getPlayer().id;
+        el.innerHTML = rows.map(function (r, i) {
+          var rate = r.plays ? Math.round(r.wins * 100 / r.plays) : 0;
+          return '<div class="rank-row" style="' + (r.player_id === me ? 'background:rgba(108,140,255,.14)' : '') + '">' +
+            '<div class="rank-no">' + (i + 1) + '</div>' +
+            '<div style="flex:1">' + esc(r.player_name || '玩家') + (r.player_id === me ? ' <span class="chip active" style="padding:1px 7px;font-size:10px">我</span>' : '') + '</div>' +
+            '<div class="muted tiny">' + r.plays + ' 局 · ' + rate + '%</div>' +
+            '<div class="board-score" style="min-width:52px;text-align:right">' + r.wins + ' 胜</div>' +
+            '</div>';
+        }).join('');
+      }).catch(function () {
+        $('#topPlayers').innerHTML = '<div class="empty">加载失败</div>';
+      });
+    }
+
+    $('#renameBtn').addEventListener('click', function () {
+      U.showNameModal(function (n) {
+        C.setPlayerName(n);
+        U.toast('昵称已更新', 'ok');
+        paintHead();
+      });
+    });
+    U.bindBack('#backBtn', 'index.html');
+
+    paintHead(); paintAch(); paintGames(); paintTop();
+    A.sync().then(function () { paintHead(); paintAch(); paintGames(); });
+  })();
+  </script>
+</body>
+</html>

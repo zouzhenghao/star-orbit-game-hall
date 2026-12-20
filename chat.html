@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e1a">
+<title>星轨游戏厅 · 聊天室</title>
+<script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .chat-app{display:flex;gap:14px;height:min(76vh,680px);min-height:460px}
+  .chat-side{width:270px;flex:0 0 270px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    display:flex;flex-direction:column;overflow:hidden;backdrop-filter:blur(12px)}
+  .chat-side-h{padding:14px;border-bottom:1px solid var(--line);font-weight:800;font-size:15px;display:flex;align-items:center;gap:8px}
+  .chat-side-h .sp{flex:1}
+  .conv-list{flex:1;overflow:auto;padding:8px}
+  .conv{display:flex;align-items:center;gap:10px;padding:10px;border-radius:12px;cursor:pointer;transition:.14s;position:relative}
+  .conv:hover{background:rgba(255,255,255,.05)}
+  .conv.active{background:rgba(108,140,255,.18)}
+  .conv .av{width:44px;height:44px;flex:0 0 44px;border-radius:14px;display:grid;place-items:center;font-size:24px;
+    background:rgba(255,255,255,.06)}
+  .conv .meta{flex:1;min-width:0}
+  .conv .meta b{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .conv .meta small{display:block;color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+  .conv .badge{position:absolute;right:10px;top:8px;min-width:18px;height:18px;border-radius:9px;background:var(--danger);
+    color:#fff;font-size:10px;font-weight:800;display:grid;place-items:center;padding:0 5px}
+  .conv .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:0 0 8px}
+  .add-friend{margin:8px;padding:10px;border-radius:12px;border:1px dashed var(--line);background:rgba(255,255,255,.02);
+    color:var(--muted);font-size:12px;cursor:pointer;text-align:center}
+  .add-friend:hover{border-color:var(--primary);color:var(--text)}
+
+  .chat-main{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    display:flex;flex-direction:column;overflow:hidden;backdrop-filter:blur(12px)}
+  .chat-main-h{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;font-weight:700}
+  .chat-main-h .av{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:20px;background:rgba(255,255,255,.06)}
+  .chat-main-h .sp{flex:1}
+  .chat-main-h .online{font-size:11px;color:var(--accent)}
+  .msg-list{flex:1;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+  .msg{display:flex;gap:9px;max-width:82%}
+  .msg .av{width:34px;height:34px;flex:0 0 34px;border-radius:11px;display:grid;place-items:center;font-size:19px;background:rgba(255,255,255,.07)}
+  .msg .bubble{padding:8px 12px;border-radius:14px;background:rgba(255,255,255,.07);font-size:13px;line-height:1.6;word-break:break-word}
+  .msg .nm{font-size:10px;color:var(--muted);margin-bottom:2px}
+  .msg.mine{align-self:flex-end;flex-direction:row-reverse}
+  .msg.mine .bubble{background:linear-gradient(135deg,rgba(108,140,255,.5),rgba(160,107,255,.4))}
+  .msg.mine .nm{text-align:right}
+  .chat-input{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+  .chat-input input{flex:1;min-width:0;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:12px;
+    color:var(--text);padding:10px 12px;font-size:13px;outline:none}
+  .chat-input input:focus{border-color:var(--primary)}
+  .chat-input button{background:var(--primary);color:#fff;border:0;border-radius:12px;padding:0 18px;font-weight:700;cursor:pointer}
+  .emojis{display:flex;gap:4px;padding:6px 12px;flex-wrap:wrap}
+  .emojis button{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:8px;width:30px;height:28px;cursor:pointer;font-size:15px}
+  .empty-chat{color:var(--muted);text-align:center;margin:auto;font-size:13px}
+  .hint-bar{font-size:11px;color:var(--muted);text-align:center;margin-top:12px}
+  @media(max-width:720px){
+    .chat-app{flex-direction:column;height:auto;min-height:0}
+    .chat-side{width:100%;flex:none;max-height:210px}
+    .conv-list{display:flex;gap:6px;overflow-x:auto;padding:8px}
+    .conv{flex:0 0 auto;min-width:150px}
+    .conv .meta small{display:none}
+    .add-friend{flex:0 0 auto;margin:8px}
+    .chat-main{height:60vh;min-height:400px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand"><div class="logo">💬</div><div>聊天室<small style="display:block;font-size:11px;color:var(--muted);font-weight:500">和朋友们聊聊天</small></div></div>
+    <button class="btn btn-ghost btn-sm" id="backBtn">← 返回大厅</button>
+  </div>
+  <div class="chat-app">
+    <div class="chat-side">
+      <div class="chat-side-h">消息<span class="sp"></span><span style="font-size:11px;color:var(--muted)" id="friendCount"></span></div>
+      <div class="conv-list" id="convList"></div>
+      <div class="add-friend" id="addFriend">＋ 添加好友</div>
+    </div>
+    <div class="chat-main">
+      <div class="chat-main-h">
+        <div class="av" id="chatAv">🌐</div>
+        <div><span id="chatName">公共聊天室</span><div class="online" id="chatSub">大家都在</div></div>
+        <div class="sp"></div>
+      </div>
+      <div class="msg-list" id="msgList"><div class="empty-chat">打个招呼吧～</div></div>
+      <div class="emojis" id="emojis"></div>
+      <div class="chat-input">
+        <input id="msgInput" maxlength="100" placeholder="说点什么…" autocomplete="off">
+        <button id="sendBtn">发送</button>
+      </div>
+    </div>
+  </div>
+  <p class="hint-bar">聊天室里都是真实玩家 · 点好友可单独私聊 · 消息保存在云端</p>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script src="assets/cloud.js"></script>
+<script src="assets/audio.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/config.js"></script>
+<script src="assets/aichat.js"></script>
+<script src="assets/bots.js"></script>
+<script>
+(function(){
+  var C=GameCloud, U=UI, $=U.$, esc=U.escapeHtml, me=C.getPlayer();
+  var LOBBY='LOBBY', FRIENDS_KEY='gh_chat_friends';
+  var current=LOBBY, lastId=0, pollTimer=null, convSig='';
+  var EMOJIS=['👍','😂','😮','👏','🔥','💡','😭','🎉','🤔','❤️','🙌','😄'];
+  var personaMap={};
+  (window.Bots&&Bots.personas||[]).forEach(function(p){personaMap[p.id]=p;});
+
+  function getFriends(){
+    try{ return JSON.parse(localStorage.getItem(FRIENDS_KEY)||'[]'); }catch(e){ return []; }
+  }
+  function setFriends(f){ try{ localStorage.setItem(FRIENDS_KEY,JSON.stringify(f)); }catch(e){} }
+  function dmCode(botId){ return 'DM_'+botId; }
+  function isDM(code){ return code.indexOf('DM_')===0; }
+  function botOf(code){ return personaMap[code.slice(3)]; }
+
+  function renderConversations(){
+    var friends=getFriends();
+    var sig=JSON.stringify(friends)+'|'+current;
+    if(sig===convSig) return; convSig=sig;
+    var html='<div class="conv '+(current===LOBBY?'active':'')+'" data-code="'+LOBBY+'">'+
+      '<div class="av">🌐</div><div class="meta"><b>公共聊天室</b><small>大家都在</small></div><span class="dot"></span></div>';
+    friends.forEach(function(id){
+      var p=personaMap[id]; if(!p) return;
+      html+='<div class="conv '+(current===dmCode(id)?'active':'')+'" data-code="'+dmCode(id)+'">'+
+        '<div class="av">'+esc(p.av)+'</div><div class="meta"><b>'+esc(p.name)+'</b><small>单独私聊</small></div></div>';
+    });
+    $('#convList').innerHTML=html;
+    $('#friendCount').textContent=friends.length+' 位好友';
+    U.$$('#convList .conv').forEach(function(el){
+      el.addEventListener('click',function(){ switchTo(el.getAttribute('data-code')); });
+    });
+  }
+
+  function switchTo(code){
+    if(code===current) return;
+    current=code; lastId=0; convSig=''; renderConversations(); renderHeader(); loadHistory();
+  }
+  function renderHeader(){
+    if(current===LOBBY){ $('#chatAv').textContent='🌐'; $('#chatName').textContent='公共聊天室'; $('#chatSub').textContent='大家都在'; }
+    else { var p=botOf(current); $('#chatAv').textContent=p?p.av:'🙂'; $('#chatName').textContent=p?p.name:'好友'; $('#chatSub').textContent='在线 · 单独私聊'; }
+  }
+
+  function appendMsg(m){
+    var empty=$('#msgList').querySelector('.empty-chat'); if(empty)empty.remove();
+    var mine=m.player_id===me.id;
+    var d=document.createElement('div'); d.className='msg'+(mine?' mine':'');
+    var av=mine?'🙂':(p=>p?p.av:'🙂')(personaMap[m.player_id]);
+    d.innerHTML='<div class="av">'+esc(av)+'</div><div><div class="nm">'+esc(m.player_name||'玩家')+'</div>'+
+      '<div class="bubble">'+esc(m.text)+'</div></div>';
+    $('#msgList').appendChild(d);
+    $('#msgList').scrollTop=$('#msgList').scrollHeight;
+    while($('#msgList').children.length>120) $('#msgList').removeChild($('#msgList').firstChild);
+  }
+
+  function loadHistory(){
+    C.db.from('chat_messages').select('*').eq('room_code',current).order('id',{ascending:false}).limit(60).then(function(res){
+      var rows=(res.data||[]).reverse(); $('#msgList').innerHTML='';
+      if(!rows.length) $('#msgList').innerHTML='<div class="empty-chat">打个招呼吧～</div>';
+      rows.forEach(function(m){ lastId=Math.max(lastId,m.id||0); appendMsg(m); });
+    });
+  }
+  function poll(){
+    C.db.from('chat_messages').select('*').eq('room_code',current).gt('id',lastId).order('id',{ascending:true}).limit(40).then(function(res){
+      var rows=res.data||[]; rows.forEach(function(m){ lastId=Math.max(lastId,m.id||0); appendMsg(m); });
+      renderConversations();
+    });
+  }
+
+  function send(){
+    var text=$('#msgInput').value.trim(); if(!text) return;
+    $('#msgInput').value='';
+    C.db.from('chat_messages').insert({room_code:current,player_id:me.id,player_name:me.name||'玩家',text:text.slice(0,100),is_bot:false}).select().then(function(res){
+      if(res&&res.data&&res.data[0]){
+        var mid=res.data[0].id;
+        if(window.Bots&&Bots.onHumanMessage) Bots.onHumanMessage(current,text,mid,me.name);
+      }
+      poll();
+    });
+  }
+
+  function addFriend(){
+    // 弹出选择面板：列出尚未添加的人格
+    var friends=getFriends();
+    var pool=(window.Bots&&Bots.personas||[]).filter(function(p){return friends.indexOf(p.id)<0;});
+    if(!pool.length){ U.toast('所有玩家都已是好友啦','ok'); return; }
+    var mask=document.createElement('div'); mask.className='modal-mask';
+    mask.innerHTML='<div class="modal"><h3>添加好友</h3><p class="muted" style="font-size:12px">选一位玩家单独私聊</p>'+
+      '<div style="display:flex;flex-wrap:wrap;gap:8px;max-height:320px;overflow:auto">'+
+      pool.map(function(p){return '<button class="btn btn-ghost btn-sm" data-bid="'+p.id+'">'+esc(p.av)+' '+esc(p.name)+'</button>';}).join('')+
+      '</div><div class="modal-actions" style="margin-top:14px"><button class="btn btn-ghost" data-cancel>取消</button></div></div>';
+    document.body.appendChild(mask);
+    U.$$('[data-bid]',mask).forEach(function(b){
+      b.addEventListener('click',function(){
+        var id=b.getAttribute('data-bid'); friends.push(id); setFriends(friends);
+        mask.remove(); convSig=''; renderConversations(); switchTo(dmCode(id));
+        U.toast('已添加 '+personaMap[id].name+' 为好友','ok');
+      });
+    });
+    $('[data-cancel]',mask).addEventListener('click',function(){mask.remove();});
+  }
+
+  $('#emojis').innerHTML=EMOJIS.map(function(e){return '<button data-emo="'+e+'">'+e+'</button>';}).join('');
+  U.$$('#emojis button').forEach(function(b){ b.addEventListener('click',function(){ $('#msgInput').value+=b.getAttribute('data-emo'); $('#msgInput').focus(); }); });
+  $('#sendBtn').addEventListener('click',send);
+  $('#msgInput').addEventListener('keydown',function(e){ if(e.key==='Enter'){e.preventDefault();send();} });
+  $('#addFriend').addEventListener('click',addFriend);
+  $('#backBtn').addEventListener('click',function(){ location.href=U.withShare('index.html'); });
+
+  // 先渲染会话列表（即使没昵称也能看到），再按需弹昵称框
+  renderConversations(); renderHeader();
+  if(!me.name){ U.showNameModal(function(n){ C.setPlayerName(n); me=C.getPlayer(); boot(); }); } else boot();
+  function boot(){
+    renderConversations(); renderHeader(); loadHistory();
+    if(window.Bots){ Bots.start(); }
+    if(pollTimer) clearInterval(pollTimer);
+    pollTimer=setInterval(function(){ if(!document.hidden) poll(); },1500);
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e1a">
+  <title>极速贪吃蛇 · 星轨游戏厅</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .stage { position:relative; width:100%; max-width:440px; margin:0 auto; border-radius:14px; overflow:hidden; box-shadow:var(--shadow); }
+    .stage canvas { display:block; width:100%; touch-action:none; }
+    .dpad { display:grid; grid-template-columns:repeat(3,56px); grid-template-rows:repeat(2,56px); gap:6px; justify-content:center; margin:16px auto 6px; }
+    .dpad button { border-radius:14px; font-size:22px; }
+    .dpad .up { grid-column:2; } .dpad .left { grid-column:1; grid-row:2; }
+    .dpad .down { grid-column:2; grid-row:2; } .dpad .right { grid-column:3; grid-row:2; }
+  </style>
+</head>
+<body>
+  <div class="narrow">
+    <div class="topbar">
+      <div class="brand"><div class="logo">🐍</div><div>极速贪吃蛇<small>SNAKE</small></div></div>
+      <button class="icon-btn" id="backBtn" title="返回大厅">⌂</button>
+    </div>
+
+    <div class="hud card" style="padding:12px 16px">
+      <div><span class="muted tiny">得分</span><div class="score" id="score">0</div></div>
+      <div style="text-align:center"><span class="muted tiny">长度</span><div class="score" id="len" style="color:var(--accent)">3</div></div>
+      <div style="text-align:right"><span class="muted tiny">最佳</span><div class="score" id="best" style="color:var(--gold)">0</div></div>
+    </div>
+
+    <div class="stage" style="margin-top:14px">
+      <canvas id="game" width="440" height="440"></canvas>
+      <div class="overlay-msg" id="overlay">
+        <div>
+          <div style="font-size:44px">🐍</div>
+          <h2 id="ovTitle">极速贪吃蛇</h2>
+          <p class="muted" id="ovText" style="margin:0 0 16px">滑动屏幕或按方向键控制，吃得越多越快</p>
+          <button class="btn btn-primary" id="startBtn">开始游戏</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="dpad">
+      <button class="btn btn-ghost up" data-dir="up">↑</button>
+      <button class="btn btn-ghost left" data-dir="left">←</button>
+      <button class="btn btn-ghost down" data-dir="down">↓</button>
+      <button class="btn btn-ghost right" data-dir="right">→</button>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="section-title" style="margin:0 0 10px"><span class="bar"></span>全服排行榜</div>
+      <ul class="board-list" id="board"><li class="empty">加载中…</li></ul>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+  <script src="assets/cloud.js"></script>
+  <script src="assets/common.js"></script>
+  <script src="assets/achievements.js"></script>
+  <script>
+  (function () {
+    var C = GameCloud, U = UI, $ = U.$, esc = U.escapeHtml;
+    var cv = $('#game'), ctx = cv.getContext('2d');
+    var GRID = 20, CELL = cv.width / GRID;
+    var me = C.getPlayer(), started = false, gameOver = false;
+    var snake, dir, nextDir, food, score, tickMs, timer, lastTs = 0, acc = 0;
+
+    var BEST_KEY = 'snake_best_v1';
+    var best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0;
+    $('#best').textContent = best;
+
+    function reset() {
+      snake = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
+      dir = { x: 1, y: 0 }; nextDir = dir;
+      score = 0; tickMs = 160; acc = 0;
+      placeFood();
+      $('#score').textContent = '0'; $('#len').textContent = '3';
+    }
+
+    function placeFood() {
+      var free = [];
+      for (var x = 0; x < GRID; x++) for (var y = 0; y < GRID; y++) {
+        if (!snake.some(function (s) { return s.x === x && s.y === y; })) free.push({ x: x, y: y });
+      }
+      food = free[Math.floor(Math.random() * free.length)] || { x: 0, y: 0 };
+    }
+
+    function setDir(nd) {
+      if (nd.x === -dir.x && nd.y === -dir.y) return;
+      nextDir = nd;
+    }
+
+    function step() {
+      dir = nextDir;
+      var head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+      if (head.x < 0 || head.x >= GRID || head.y < 0 || head.y >= GRID) return die();
+      if (snake.some(function (s) { return s.x === head.x && s.y === head.y; })) return die();
+      snake.unshift(head);
+      if (head.x === food.x && head.y === food.y) {
+        score += 10;
+        $('#score').textContent = score; $('#len').textContent = snake.length;
+        tickMs = Math.max(70, tickMs - 3);
+        placeFood();
+      } else snake.pop();
+      draw();
+    }
+
+    function loop(ts) {
+      if (!started || gameOver) return;
+      if (!lastTs) lastTs = ts;
+      acc += ts - lastTs; lastTs = ts;
+      if (acc >= tickMs) { acc = 0; step(); }
+      if (started && !gameOver) requestAnimationFrame(loop);
+    }
+
+    function draw() {
+      ctx.fillStyle = '#0a1024'; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.strokeStyle = 'rgba(108,140,255,.07)'; ctx.lineWidth = 1;
+      for (var i = 1; i < GRID; i++) {
+        ctx.beginPath(); ctx.moveTo(i*CELL, 0); ctx.lineTo(i*CELL, cv.height); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i*CELL); ctx.lineTo(cv.width, i*CELL); ctx.stroke();
+      }
+      // 食物
+      ctx.fillStyle = '#ff6b7a'; ctx.shadowColor = '#ff6b7a'; ctx.shadowBlur = 14;
+      ctx.beginPath(); ctx.arc(food.x*CELL+CELL/2, food.y*CELL+CELL/2, CELL*0.34, 0, Math.PI*2); ctx.fill();
+      ctx.shadowBlur = 0;
+      // 蛇
+      snake.forEach(function (s, i) {
+        var t = i / Math.max(1, snake.length - 1);
+        ctx.fillStyle = i === 0 ? '#6ff0da' : mix([56,232,198],[108,140,255], t);
+        var pad = i === 0 ? 1 : 2;
+        ctx.fillRect(s.x*CELL+pad, s.y*CELL+pad, CELL-pad*2, CELL-pad*2);
+      });
+      // 眼睛
+      var h = snake[0];
+      ctx.fillStyle = '#0a1024';
+      ctx.fillRect(h.x*CELL+CELL*0.62, h.y*CELL+CELL*0.28, 3, 3);
+      ctx.fillRect(h.x*CELL+CELL*0.62, h.y*CELL+CELL*0.62, 3, 3);
+    }
+
+    function mix(a, b, t) {
+      return 'rgb(' + Math.round(a[0]+(b[0]-a[0])*t) + ',' + Math.round(a[1]+(b[1]-a[1])*t) + ',' + Math.round(a[2]+(b[2]-a[2])*t) + ')';
+    }
+
+    async function die() {
+      if (gameOver) return;
+      gameOver = true; started = false;
+      $('#ovTitle').textContent = '游戏结束';
+      $('#ovText').innerHTML = '本局得分 <b style="color:var(--gold);font-size:20px">' + score + '</b> · 长度 ' + snake.length;
+      $('#startBtn').textContent = '再来一局';
+      $('#overlay').classList.remove('hidden');
+      if (score > best) { best = score; localStorage.setItem(BEST_KEY, best); $('#best').textContent = best; }
+      if (!me.name) U.showNameModal(async function (name) { C.setPlayerName(name); me = C.getPlayer(); await saveScore(); });
+      else await saveScore();
+    }
+
+    async function saveScore() {
+      if (score <= 0) return;
+      try { await C.submitScore('snake', me.name, score); loadBoard(); } catch (e) {}
+      if (window.Ach) Ach.noteScore('snake', score);
+    }
+
+    function start() {
+      reset(); started = true; gameOver = false; lastTs = 0; acc = 0;
+      $('#overlay').classList.add('hidden');
+      draw(); requestAnimationFrame(loop);
+    }
+
+    function loadBoard() {
+      C.topScores('snake', 10).then(function (rows) {
+        var el = $('#board');
+        if (!rows.length) { el.innerHTML = '<li class="empty">还没有人上榜，快来当第一名！</li>'; return; }
+        el.innerHTML = rows.map(function (r, i) {
+          return '<li class="board-item"><div class="rank-badge ' + (i<3?'rank-'+(i+1):'') + '">' + (i+1) + '</div>' +
+            '<div class="board-name">' + esc(r.player_name) + '</div><div class="board-score">' + r.score + '</div></li>';
+        }).join('');
+      }).catch(function () {});
+    }
+
+    // 输入：方向键
+    document.addEventListener('keydown', function (e) {
+      var map = { ArrowUp:{x:0,y:-1}, ArrowDown:{x:0,y:1}, ArrowLeft:{x:-1,y:0}, ArrowRight:{x:1,y:0},
+                  w:{x:0,y:-1}, s:{x:0,y:1}, a:{x:-1,y:0}, d:{x:1,y:0} };
+      var k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (map[k]) { e.preventDefault(); if (started && !gameOver) setDir(map[k]); }
+      if ((e.code === 'Space') && (!started || gameOver)) { e.preventDefault(); start(); }
+    });
+    // 输入：D-pad
+    U.$$('.dpad button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var d = b.getAttribute('data-dir');
+        var map = { up:{x:0,y:-1}, down:{x:0,y:1}, left:{x:-1,y:0}, right:{x:1,y:0} };
+        if (started && !gameOver) setDir(map[d]); else if (!started) start();
+      });
+    });
+    // 输入：滑动
+    var ts = null;
+    cv.addEventListener('pointerdown', function (e) { ts = { x: e.clientX, y: e.clientY }; });
+    cv.addEventListener('pointerup', function (e) {
+      if (!ts) return;
+      var dx = e.clientX - ts.x, dy = e.clientY - ts.y; ts = null;
+      if (!started || gameOver) { start(); return; }
+      if (Math.abs(dx) > Math.abs(dy)) setDir({ x: dx > 0 ? 1 : -1, y: 0 });
+      else setDir({ x: 0, y: dy > 0 ? 1 : -1 });
+    });
+
+    $('#startBtn').addEventListener('click', function (e) { e.stopPropagation(); start(); });
+    U.bindBack('#backBtn', 'index.html');
+
+    reset(); draw(); loadBoard();
+  })();
+  </script>
+</body>
+</html>

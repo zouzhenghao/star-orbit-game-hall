@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e1a">
+  <title>你画我猜 · 星轨游戏厅</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .pad { background:#fff; border-radius:12px; touch-action:none; }
+    .word-chip { display:inline-block; font-size:22px; font-weight:900; letter-spacing:6px;
+      padding:8px 18px; border-radius:12px; background:rgba(255,209,102,.14); color:var(--gold); }
+    .players { display:flex; gap:8px; flex-wrap:wrap; }
+    .pl { font-size:12px; padding:6px 11px; border-radius:20px; background:rgba(255,255,255,.06); border:1px solid var(--line); }
+    .pl.drawing { border-color:var(--gold); color:var(--gold); }
+    .pl .sc { color:var(--accent); font-weight:800; }
+    .chat { height:200px; }
+    .pad { width:100%; height:auto; aspect-ratio:720 / 520; cursor:crosshair; }
+    .time-bar { height:5px; border-radius:5px; background:rgba(255,255,255,.08); overflow:hidden; margin:8px 0 10px; }
+    .time-bar i { display:block; height:100%; width:100%; background:linear-gradient(90deg,var(--accent),var(--primary));
+      transition:width .9s linear; }
+    .tool-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .color-dot { width:22px; height:22px; border-radius:50%; cursor:pointer; display:inline-block; flex:0 0 22px; }
+    .color-dot.sel { box-shadow:0 0 0 3px rgba(255,255,255,.85), 0 0 0 5px var(--primary); }
+    .word-chip { transition:transform .2s; }
+    .word-chip.hide { filter:blur(9px); user-select:none; }
+    .hint-note { font-size:11px; color:var(--gold); margin-left:6px; }
+    @media(max-width:760px){ #gamePanel{ grid-template-columns:1fr !important; } .chat{ height:180px; } }
+    body.dg-page .emote-bar { left:14px; right:auto; transform:none; bottom:14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap" style="max-width:980px">
+    <div class="topbar">
+      <div class="brand"><div class="logo">🎨</div><div>你画我猜<small>DRAW &amp; GUESS</small></div></div>
+      <button class="icon-btn" id="backBtn" title="返回大厅">⌂</button>
+    </div>
+
+    <!-- 大厅 -->
+    <div id="lobby">
+      <div class="card center" style="padding:30px 20px;max-width:560px;margin:0 auto">
+        <h2 style="margin:0 0 6px">派对绘画房</h2>
+        <p class="muted" style="margin:0 0 22px">2-6 人一起玩，轮流作画抢答，边画边猜</p>
+        <button class="btn btn-primary btn-block" id="createBtn" style="margin-bottom:18px">＋ 创建房间（我来当房主）</button>
+        <div class="label" style="text-align:left">输入房间码加入好友房间</div>
+        <div class="row">
+          <input class="input grow" id="joinInput" maxlength="6" placeholder="例如 B3K9P" style="text-transform:uppercase">
+          <button class="btn btn-accent" id="joinBtn">加入</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 房间 -->
+    <div id="roomView" class="hidden">
+      <div class="card" style="margin-bottom:14px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap">
+          <div class="row">
+            <div><div class="muted tiny">房间码 · 分享给好友</div><div class="room-code" id="roomCode" style="font-size:26px;letter-spacing:5px">-----</div></div>
+            <button class="btn btn-ghost btn-sm" id="copyBtn">复制链接</button>
+            <button class="btn btn-ghost btn-sm" id="privacyBtn" title="房主可随时切换公开/私密">🔒 私密</button>
+          </div>
+          <div class="players" id="players"></div>
+        </div>
+        <div class="row" style="justify-content:space-between;margin-top:10px">
+          <div class="muted tiny" id="roundInfo">准备中</div>
+          <button class="btn btn-danger btn-sm" id="quitBtn">离开</button>
+        </div>
+      </div>
+
+      <!-- 等待开始 -->
+      <div class="card center hidden" id="startPanel" style="padding:34px 20px">
+        <h2 style="margin:0 0 8px">等待房主开始</h2>
+        <p class="muted" id="waitTip">分享房间码，等人到齐后房主点开始</p>
+        <button class="btn btn-primary hidden" id="startBtn">开始游戏</button>
+      </div>
+
+      <!-- 游戏区 -->
+      <div id="gamePanel" class="hidden" style="display:grid;grid-template-columns:1fr 300px;gap:14px">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <div id="wordArea"></div>
+            <div class="status-pill" id="phasePill"><span class="pulse"></span><span>作画中</span></div>
+          </div>
+          <div class="time-bar"><i id="timeBar"></i></div>
+          <canvas id="pad" class="pad" width="720" height="520"></canvas>
+          <div class="tool-row" id="toolRow">
+            <span class="muted tiny">画笔：</span>
+            <div class="color-dot sel" data-color="#1a1f2e" style="background:#1a1f2e"></div>
+            <div class="color-dot" data-color="#e5484d" style="background:#e5484d"></div>
+            <div class="color-dot" data-color="#2f7de1" style="background:#2f7de1"></div>
+            <div class="color-dot" data-color="#2fb26b" style="background:#2fb26b"></div>
+            <div class="color-dot" data-color="#f0a500" style="background:#f0a500"></div>
+            <span class="muted tiny">粗细：</span>
+            <button class="btn btn-ghost btn-sm" data-width="2">细</button>
+            <button class="btn btn-accent btn-sm" data-width="4">中</button>
+            <button class="btn btn-ghost btn-sm" data-width="9">粗</button>
+            <button class="btn btn-ghost btn-sm" id="eraserBtn">橡皮</button>
+            <button class="btn btn-ghost btn-sm" id="undoBtn">撤销</button>
+            <button class="btn btn-ghost btn-sm" id="clearBtn">清空</button>
+            <button class="btn btn-ghost btn-sm hidden" id="hintBtn">💡 提示</button>
+            <button class="btn btn-ghost btn-sm hidden" id="forceRevealBtn">⏭ 揭晓</button>
+            <button class="btn btn-accent btn-sm hidden" id="nextBtn">下一轮 →</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:16px">猜词聊天</h3>
+          <div class="chat" id="chat"><div class="empty">还没有人猜…</div></div>
+          <div class="row" style="margin-top:10px">
+            <input class="input grow" id="guessInput" placeholder="输入你猜的词…" disabled>
+            <button class="btn btn-primary btn-sm" id="guessBtn" disabled>发送</button>
+          </div>
+          <div id="emoteSlot" style="margin-top:10px"></div>
+          <p class="muted tiny" style="margin:10px 0 0">猜对 +10 分，猜得越快额外加分；画师每被猜对一人 +10 分</p>
+        </div>
+      </div>
+
+      <!-- 结算 -->
+      <div class="card center hidden" id="endPanel" style="padding:30px">
+        <h2>游戏结束</h2>
+        <ul class="board-list" id="finalBoard" style="max-width:360px;margin:12px auto"></ul>
+        <button class="btn btn-primary" id="againBtn">再来一局</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+  <script src="assets/cloud.js"></script>
+  <script src="assets/audio.js"></script>
+  <script src="assets/common.js"></script>
+  <script src="assets/achievements.js"></script>
+  <script src="assets/rules.js"></script>
+  <script src="assets/realtime.js"></script>
+  <script src="assets/config.js"></script>
+  <script src="assets/aichat.js"></script>
+  <script src="assets/bots.js"></script>
+  <script src="assets/chatroom.js"></script>
+  <script>
+  (function () {
+    var C = GameCloud, U = UI, $ = U.$, esc = U.escapeHtml;
+    var WORDS = ('太阳 月亮 星星 云朵 彩虹 闪电 雪花 火苗 高山 大海 河流 森林 花朵 小草 树木 ' +
+      '猫咪 小狗 兔子 熊猫 老虎 大象 长颈鹿 企鹅 海豚 蝴蝶 蜜蜂 小鸟 乌龟 螃蟹 章鱼 ' +
+      '苹果 香蕉 西瓜 葡萄 草莓 菠萝 面包 蛋糕 披萨 汉堡 米饭 面条 咖啡 奶茶 冰淇淋 ' +
+      '汽车 火车 飞机 轮船 自行车 公交车 火箭 机器人 电话 电脑 手机 电视 相机 雨伞 ' +
+      '房子 学校 医院 公园 图书馆 游泳池 沙发 床 桌子 椅子 台灯 钥匙 镜子 眼镜 ' +
+      '足球 篮球 羽毛球 乒乓球 游泳 跑步 跳舞 唱歌 吉他 钢琴 小提琴 麦克风 画笔').split(/\s+/).filter(Boolean);
+
+    var me = null, room = null, players = [], lastSeq = -1, lastGuessId = 0, lastEventId = 0;
+    var pollTimer = null, hbTimer = null, drawing = false, myStrokes = [], color = '#1a1f2e', erase = false;
+    var myWord = null, timerTick = null, ROUND_MS = 90000, ROUNDS = 99;
+    var penWidth = 4, wordHidden = false, lastSceneSig = '', strokeToken = 0, wordToken = 0;
+    var revealRequested = false, lastPhaseText = '', guessing = false;
+    var advancing = false, startingGame = false, endingRound = false;
+    var pad = $('#pad'), ctx = pad.getContext('2d');
+
+    // 答案不进公共状态：state 只存字数与揭晓后的词
+    function blankState() {
+      return { phase: 'waiting', round: 0, drawerId: null, wordLen: 0, revealWord: '',
+               scores: {}, correct: [], turnOrder: [], deadline: 0, hintUsed: false };
+    }
+    function burst(el) {
+      if (!el) return;
+      var rect = el.getBoundingClientRect();
+      ['🎉','⭐','✨','💥','🎯'].forEach(function (t, i) {
+        var d = document.createElement('div');
+        d.className = 'burst'; d.textContent = t;
+        d.style.left = (rect.left + rect.width * (0.2 + i * 0.15)) + 'px';
+        d.style.top = (rect.top + rect.height * 0.5) + 'px';
+        document.body.appendChild(d);
+        setTimeout(function () { d.remove(); }, 1050);
+      });
+    }
+    async function loadMyWord() {
+      if (!room) return;
+      var token = ++wordToken;
+      var w = await C.getMyWord(room.code);
+      if (token === wordToken) myWord = w;
+    }
+    function isHost() { return room && room.host === me.id; }
+    function isDrawer() { return room && room.state && room.state.drawerId === me.id; }
+
+    function clearPad() { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pad.width, pad.height); }
+
+    function paintStroke(s) {
+      var pts = s.points;
+      if (!pts || !pts.length) return;
+      ctx.strokeStyle = s.color || '#1a1f2e';
+      ctx.lineWidth = s.width || 4;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      var x0 = pts[0][0] * pad.width, y0 = pts[0][1] * pad.height;
+      ctx.moveTo(x0, y0);
+      if (pts.length === 1) ctx.lineTo(x0 + 0.1, y0);
+      else {
+        for (var i = 1; i < pts.length - 1; i++) {
+          var mx = (pts[i][0] + pts[i + 1][0]) / 2 * pad.width;
+          var my = (pts[i][1] + pts[i + 1][1]) / 2 * pad.height;
+          ctx.quadraticCurveTo(pts[i][0] * pad.width, pts[i][1] * pad.height, mx, my);
+        }
+        var last = pts[pts.length - 1];
+        ctx.lineTo(last[0] * pad.width, last[1] * pad.height);
+      }
+      ctx.stroke();
+    }
+
+    function renderPlayers() {
+      var st = room.state || blankState();
+      var hostPlayer = players.filter(function (p) { return p.player_id === room.host; })[0];
+      $('#players').innerHTML = players.map(function (p) {
+        var drawing = st.drawerId === p.player_id;
+        var sc = (st.scores && st.scores[p.player_id]) || 0;
+        return '<div class="pl ' + (drawing ? 'drawing' : '') + '">' +
+          (drawing ? '✎ ' : '') + esc(p.player_name || '玩家') +
+          (p.player_id === room.host ? ' ·房主' : '') +
+          ' <span class="sc">' + sc + '</span></div>';
+      }).join('');
+      $('#roundInfo').textContent = (st.round
+        ? '第 ' + st.round + ' 轮 · 画师：' + esc((players.filter(function(p){return p.player_id===st.drawerId;})[0]||{}).player_name || '—')
+        : (hostPlayer && hostPlayer.player_id === me.id ? '你是房主' : '等待房主开始')) +
+        ' · ' + Rules.label('drawguess', Rules.get('drawguess', room && room.state));
+    }
+
+    function renderWord() {
+      var st = room.state || blankState();
+      var area = $('#wordArea');
+      if (st.phase === 'drawing') {
+        if (isDrawer()) {
+          area.innerHTML = '<span class="muted tiny">你的词：</span> <span class="word-chip' + (wordHidden ? ' hide' : '') + '" id="myWordChip">' +
+            esc(myWord || '加载中…') + '</span> <button class="btn btn-ghost btn-sm" id="hideWordBtn" style="margin-left:6px">' +
+            (wordHidden ? '👁 显示' : '🙈 隐藏') + '</button>' +
+            (st.hintUsed ? '<span class="hint-note">已用提示 · 无速度奖励</span>' : '');
+          var hb = $('#hideWordBtn');
+          if (hb) hb.addEventListener('click', function () { wordHidden = !wordHidden; SFX.tap(); renderWord(); });
+        } else {
+          area.innerHTML = '<span class="muted tiny">猜这个词：</span> <span class="word-chip">' + maskWord(st.wordLen || 2) + '</span>' +
+            (st.hintUsed ? '<span class="hint-note">提示：' + esc(st.hintChar || '？') + '</span>' : '');
+        }
+      } else if (st.phase === 'reveal') {
+        area.innerHTML = '<span class="muted tiny">答案是：</span> <span class="word-chip">' + esc(st.revealWord || '？') + '</span>';
+      } else area.innerHTML = '';
+    }
+    function maskWord(len) {
+      var s = ''; for (var i = 0; i < (len||2); i++) s += '_ '; return s.trim();
+    }
+
+    function renderPhase() {
+      var st = room.state || blankState();
+      $('#privacyBtn').textContent = room.is_public ? '🌐 公开' : '🔒 私密';
+      $('#privacyBtn').classList.toggle('btn-accent', !!room.is_public);
+      var drawing = st.phase === 'drawing', reveal = st.phase === 'reveal', ended = st.phase === 'ended';
+      $('#startPanel').classList.toggle('hidden', st.phase !== 'waiting');
+      $('#gamePanel').classList.toggle('hidden', st.phase === 'waiting' || ended);
+      $('#endPanel').classList.toggle('hidden', !ended);
+      $('#startBtn').classList.toggle('hidden', !isHost() || st.phase !== 'waiting');
+      $('#waitTip').textContent = players.length < 2 ? '至少 2 人才能开始，当前 ' + players.length + ' 人' : '人齐了，房主点开始';
+      $('#startBtn').disabled = players.length < 2;
+
+      var phaseLabel = reveal ? '揭晓答案' : (drawing ? '作画中' : '准备');
+      if (lastPhaseText !== phaseLabel) {
+        $('#phasePill').lastElementChild.innerHTML = phaseLabel === '作画中' ? '<span id="cdText">作画中</span>' : phaseLabel;
+        lastPhaseText = phaseLabel;
+      }
+      var canDraw = drawing && isDrawer();
+      $('#toolRow').classList.toggle('hidden', !canDraw);
+      $('#nextBtn').classList.toggle('hidden', !reveal || !isHost());
+      $('#hintBtn').classList.toggle('hidden', !drawing || isDrawer() || !!st.hintUsed);
+      $('#forceRevealBtn').classList.toggle('hidden', !drawing || !isHost());
+      $('#guessInput').disabled = !drawing || isDrawer();
+      $('#guessBtn').disabled = !drawing || isDrawer();
+      // 轮次/画师/阶段变化：重置本地画布与聊天，重新取词
+      var sceneSig = st.phase + '|' + st.round + '|' + st.drawerId;
+      if (sceneSig !== lastSceneSig) {
+        lastSceneSig = sceneSig;
+        wordHidden = false; revealRequested = false; strokeToken++;
+        clearPad(); window._savedStrokes = []; lastSeq = 0; lastGuessId = 0;
+        $('#chat').innerHTML = '<div class="empty">还没有人猜…</div>';
+        if (drawing || reveal) reloadStrokes();
+        loadMyWord();
+      }
+      renderWord();
+    }
+
+    function renderChat() {
+      C.db.from('guesses').select('*').eq('room_code', room.code).order('id', { ascending: true }).gt('id', lastGuessId)
+        .then(function (res) {
+          if (res.error) return;
+          var rows = res.data || [];
+          if (!rows.length) return;
+          lastGuessId = rows[rows.length - 1].id;
+          var chat = $('#chat');
+          if (chat.querySelector('.empty')) chat.innerHTML = '';
+          rows.forEach(function (g) {
+            var d = document.createElement('div');
+            d.className = 'chat-line' + (g.correct ? ' correct' : '');
+            d.innerHTML = '<b>' + esc(g.player_name || '玩家') + '</b>：' + esc(g.text) + (g.correct ? ' ✓ 猜对' : '');
+            chat.appendChild(d);
+          });
+          chat.scrollTop = chat.scrollHeight;
+        });
+    }
+
+    async function reloadStrokes() {
+      var token = ++strokeToken;
+      var rows = await C.getStrokes(room.code);
+      if (token !== strokeToken || !room) return;
+      clearPad();
+      lastSeq = rows.length ? rows[rows.length - 1].seq : 0;
+      window._savedStrokes = rows.map(function (r) { return r.stroke; });
+      rows.forEach(paintStroke);
+    }
+
+    function renderFinal() {
+      var st = room.state || blankState();
+      var arr = players.map(function (p) { return { name: p.player_name || '玩家', score: (st.scores && st.scores[p.player_id]) || 0 }; })
+        .sort(function (a, b) { return b.score - a.score; });
+      $('#finalBoard').innerHTML = arr.map(function (r, i) {
+        return '<li class="board-item"><div class="rank-badge ' + (i < 3 ? 'rank-' + (i+1) : '') + '">' + (i+1) + '</div>' +
+          '<div class="board-name">' + esc(r.name) + '</div><div class="board-score">' + r.score + '</div></li>';
+      }).join('');
+      // 战绩上报：每局只报一次（用房间+轮次+总分做指纹）
+      var sig = room.id + '|' + st.round + '|' + arr.reduce(function (s, r) { return s + r.score; }, 0);
+      if (renderFinal.sig !== sig) {
+        renderFinal.sig = sig;
+        var top = arr.length ? arr[0].score : 0;
+        var mine = (st.scores && st.scores[me.id]) || 0;
+        if (window.Ach) Ach.report('drawguess', (top > 0 && mine === top) ? 'win' : 'loss');
+      }
+    }
+
+    async function revealRound() {
+      if (!room || room.state.phase !== 'drawing') return;
+      // 服务端原子揭晓：同一次调用里同时写 phase 与答案，杜绝多端竞态与「答案是？」空窗
+      var res = await C.db.rpc('reveal_draw_round', { p_room: room.code });
+      if (res.error) { U.toast('揭晓失败，请重试', 'error'); revealRequested = false; return; }
+      room = await C.getRoom(room.code) || room;
+      renderPhase();
+    }
+
+    function tickTimer() {
+      if (!room || !room.state || room.state.phase !== 'drawing' || !room.state.deadline) return;
+      var left = Math.max(0, Math.ceil((room.state.deadline - Date.now()) / 1000));
+      var el = $('#cdText');
+      if (el) {
+        el.textContent = '⏱ ' + Math.floor(left/60) + ':' + ('0' + (left%60)).slice(-2);
+        el.style.color = left <= 15 ? '#ff9aa4' : '';
+      }
+      var bar = $('#timeBar');
+      if (bar) bar.style.width = Math.max(0, Math.min(100, (room.state.deadline - Date.now()) / (room.state.roundMs || ROUND_MS) * 100)) + '%';
+      // 时间到：所有客户端都尝试揭晓，服务端状态检查保证只有第一次生效
+      if (left === 0 && !revealRequested) { revealRequested = true; revealRound(); }
+    }
+
+    async function poll() {
+      if (!room) return;
+      try {
+        var r = await C.getRoom(room.code);
+        if (!r) { U.roomGone(pollTimer); return; }
+        room = r;
+        var pl = await C.getPlayers(room.code);
+        var changedPlayers = pl.length !== players.length;
+        players = pl;
+        renderPlayers();
+        var beforeSig = lastSceneSig;
+        renderPhase();
+        var sceneStable = (beforeSig === lastSceneSig);
+        if (r.state && r.state.phase === 'ended') renderFinal();
+        if (changedPlayers && r.state && r.state.phase === 'waiting') renderPhase();
+
+        // 增量画笔（仅在场景未切换时；切场景由 renderPhase 全量重载）
+        if (sceneStable && r.state && (r.state.phase === 'drawing' || r.state.phase === 'reveal')) {
+          var rows = await C.getStrokes(room.code, lastSeq);
+          if (rows.length) {
+            rows.forEach(function (s) { paintStroke(s.stroke); });
+            window._savedStrokes = window._savedStrokes || [];
+            window._savedStrokes = window._savedStrokes.concat(rows.map(function (r) { return r.stroke; }));
+            lastSeq = rows[rows.length - 1].seq;
+          }
+        }
+        renderChat();
+        // 表情事件
+        C.db.from('room_events').select('*').eq('room_code', room.code)
+          .gt('id', lastEventId).order('id', { ascending: true }).limit(20).then(function (res) {
+            if (res.error || !res.data) return;
+            var needRedraw = false;
+            res.data.forEach(function (ev) {
+              if (ev.id > lastEventId) lastEventId = ev.id;
+              if (ev.kind === 'emote' && ev.payload && ev.payload.text && window._emoteLayer) {
+                var d = document.createElement('div');
+                d.className = 'emote-fly'; d.textContent = ev.payload.text;
+                d.style.left = (10 + Math.random() * 70) + '%';
+                window._emoteLayer.appendChild(d);
+                setTimeout(function () { d.remove(); }, 2600);
+              }
+              // 画师撤销/清空：所有客户端全量重载画布，避免增量 seq 错乱导致笔迹丢失
+              if (ev.kind === 'redraw') needRedraw = true;
+            });
+            if (needRedraw && room && (room.state.phase === 'drawing' || room.state.phase === 'reveal')) reloadStrokes();
+          });
+      } catch (e) {}
+    }
+
+    function enterRoom(r) {
+      try { if (window.ChatRoom) ChatRoom.mount(r.code, me.id, me.name); if (window.Bots) Bots.start(); } catch(e){}
+      room = r;
+      var cfg = Rules.get('drawguess', r.state);
+      ROUND_MS = Number(cfg.time) * 1000 || 90000;
+      ROUNDS = Number(cfg.rounds) || 99;
+      loadMyWord();
+      clearInterval(timerTick);
+      timerTick = setInterval(tickTimer, 1000);
+      document.body.classList.add('dg-page');
+      if (!window._emoteReady) {
+        window._emoteReady = true;
+        window._emoteLayer = document.createElement('div');
+        window._emoteLayer.className = 'emote-layer';
+        document.body.appendChild(window._emoteLayer);
+        var bar = document.createElement('div');
+        bar.className = 'emote-bar';
+        ['👍','😂','😮','👏','🔥','💡'].forEach(function (e) {
+          var b = document.createElement('button');
+          b.className = 'btn btn-ghost btn-sm'; b.textContent = e;
+          b.addEventListener('click', function () {
+            C.db.from('room_events').insert({ room_code: r.code, actor: me.id, kind: 'emote', payload: { text: e } });
+            SFX.tap();
+          });
+          bar.appendChild(b);
+        });
+        document.body.appendChild(bar);
+      }
+      $('#lobby').classList.add('hidden');
+      $('#roomView').classList.remove('hidden');
+      $('#roomCode').textContent = r.code;
+      lastSceneSig = ''; lastPhaseText = ''; revealRequested = false; guessing = false;
+      clearPad();
+      lastSeq = 0; lastGuessId = 0; lastEventId = 0;
+      $('#chat').innerHTML = '<div class="empty">还没有人猜…</div>';
+      renderPlayers();
+      renderPhase();
+      clearInterval(pollTimer); clearInterval(hbTimer);
+      pollTimer = setInterval(poll, 200);
+      hbTimer = setInterval(function () { C.heartbeat(room.code); }, 5000);
+      C.heartbeat(room.code);
+    }
+
+    async function startGame() {
+      if (startingGame) return;
+      if (!room || room.state.phase !== 'waiting') return;
+      if (players.length < 2) { U.toast('至少需要 2 人', 'warn'); return; }
+      startingGame = true;
+      await C.clearStrokes(room.code);
+      await C.db.from('guesses').delete().eq('room_code', room.code);
+      lastSeq = 0; lastGuessId = 0; clearPad();
+      $('#chat').innerHTML = '<div class="empty">还没有人猜…</div>';
+      var order = players.map(function (p) { return p.player_id; });
+      var word = WORDS[Math.floor(Math.random() * WORDS.length)];
+      await C.clearWords(room.code);
+      await C.setWordFor(room.code, order[0], word);   // 词只写给本轮画师
+      myWord = isDrawer() ? word : null;
+      var st = blankState();
+      st.phase = 'drawing'; st.round = 1; st.turnOrder = order; st.drawerId = order[0];
+      st.wordLen = word.length; st.deadline = Date.now() + ROUND_MS; st.roundMs = ROUND_MS;
+      st.hintUsed = false; st.hintChar = ''; st.revealWord = '';
+      st.scores = {}; st.correct = [];
+      revealRequested = false;
+      order.forEach(function (id) { st.scores[id] = 0; });
+      room = await C.updateRoomState(room.id, st, { status: 'playing' });
+      U.toast('游戏开始！', 'ok');
+      renderPlayers(); renderPhase();
+      startingGame = false;
+    }
+
+    async function nextRound() {
+      if (advancing || endingRound) return;
+      if (!room || room.state.phase !== 'reveal') return;
+      advancing = true;
+      var st = Object.assign({}, room.state);
+      var order = st.turnOrder && st.turnOrder.length ? st.turnOrder : players.map(function (p) { return p.player_id; });
+      if (st.round >= Math.min(order.length, ROUNDS)) {
+        st.phase = 'ended';
+        room = await C.updateRoomState(room.id, st, { status: 'finished' });
+        renderPhase(); renderFinal();
+        advancing = false;
+        return;
+      }
+      await C.clearStrokes(room.code);
+      lastSeq = 0; clearPad();
+      st.round = st.round + 1;
+      var nextDrawer = order[(st.round - 1) % order.length];
+      st.drawerId = nextDrawer;   // 画师与持词者必须一致
+      var word = WORDS[Math.floor(Math.random() * WORDS.length)];
+      await C.clearWords(room.code);
+      await C.setWordFor(room.code, nextDrawer, word);
+      myWord = nextDrawer === me.id ? word : null;
+      st.wordLen = word.length; st.deadline = Date.now() + ROUND_MS; st.roundMs = ROUND_MS;
+      st.revealWord = '';
+      st.correct = []; st.phase = 'drawing';
+      st.hintUsed = false; st.hintChar = '';
+      revealRequested = false;
+      lastGuessId = 0;
+      await C.db.from('guesses').delete().eq('room_code', room.code);
+      $('#chat').innerHTML = '<div class="empty">还没有人猜…</div>';
+      room = await C.updateRoomState(room.id, st);
+      renderPlayers(); renderPhase();
+      advancing = false;
+    }
+
+    async function sendGuess() {
+      var input = $('#guessInput'), text = input.value.trim();
+      if (!text || guessing) return;
+      var st = room.state || blankState();
+      if (st.phase !== 'drawing' || !st.wordLen || isDrawer()) return;
+      guessing = true;
+      input.value = '';
+      try {
+        // 服务端校验答案（阶段、大小写、空白均已处理）
+        var chk = await C.db.rpc('check_draw_guess', { p_room: room.code, p_text: text });
+        var correct = !chk.error && chk.data === true;
+        await C.db.from('guesses').insert({
+          room_code: room.code, player_id: me.id, player_name: me.name,
+          text: text.slice(0, 30), correct: correct
+        });
+        if (correct) {
+          // 原子计分：防两人同时猜对互相覆盖，速度奖励由服务端按 deadline 计算
+          var res = await C.db.rpc('submit_draw_correct', { p_room: room.code, p_player: me.id });
+          if (res.error) { U.toast('计分失败，请重试', 'error'); }
+          else {
+            var before = (st.scores && st.scores[me.id]) || 0;
+            var after = (res.data && res.data.scores && res.data.scores[me.id]) || before;
+            room = await C.getRoom(room.code);
+            SFX.correct(); burst($('#wordArea'));
+            U.toast('猜对了！+' + Math.max(0, after - before) + ' 分', 'ok');
+            renderPlayers(); renderPhase();
+          }
+        } else SFX.wrong();
+        renderChat();
+      } catch (e) { U.toast('发送失败', 'error'); }
+      finally { guessing = false; }
+    }
+
+    // ---- 画板事件 ----
+    function point(e) {
+      var rect = pad.getBoundingClientRect();
+      return [Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+              Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))];
+    }
+    function curStroke() {
+      return { points: myStrokes[myStrokes.length - 1], color: erase ? '#ffffff' : color,
+               width: erase ? 28 : penWidth };
+    }
+    pad.addEventListener('pointerdown', function (e) {
+      if (!isDrawer() || room.state.phase !== 'drawing') return;
+      e.preventDefault();
+      drawing = true; myStrokes = [[point(e)]];
+      try { pad.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    pad.addEventListener('pointermove', function (e) {
+      if (!drawing) return;
+      e.preventDefault();
+      myStrokes[myStrokes.length - 1].push(point(e));
+      clearPad();
+      (window._savedStrokes || []).forEach(paintStroke);
+      paintStroke(curStroke());
+    });
+    function commitStroke(e) {
+      if (!drawing) return;
+      drawing = false;
+      if (e && e.pointerId != null) { try { pad.releasePointerCapture(e.pointerId); } catch (err) {} }
+      var s = curStroke();
+      window._savedStrokes = window._savedStrokes || [];
+      window._savedStrokes.push(s);
+      lastSeq += 1;
+      C.addStroke(room.code, lastSeq, s).catch(function () { U.toast('画笔同步失败', 'error'); });
+      clearPad(); window._savedStrokes.forEach(paintStroke);
+    }
+    pad.addEventListener('pointerup', commitStroke);
+    pad.addEventListener('pointercancel', commitStroke);
+    U.$$('[data-width]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        penWidth = parseInt(b.getAttribute('data-width'), 10) || 4;
+        erase = false;
+        U.$$('[data-width]').forEach(function (x) { x.classList.toggle('btn-accent', x === b); });
+        $('#eraserBtn').classList.remove('btn-accent');
+        SFX.tap();
+      });
+    });
+
+    $('#hintBtn').addEventListener('click', async function () {
+      if (!room || room.state.phase !== 'drawing' || isDrawer() || room.state.hintUsed) return;
+      var wr = await C.db.rpc('get_word_hint', { p_room: room.code });
+      if (!wr.data) { U.toast('提示不可用', 'warn'); return; }
+      room = await C.updateRoomState(room.id, Object.assign({}, room.state, {
+        hintUsed: true, hintChar: wr.data
+      }));
+      U.toast('提示：第一个字是「' + wr.data + '」（本轮无速度奖励）', 'ok');
+      SFX.tap(); renderWord(); renderPhase();
+    });
+    $('#forceRevealBtn').addEventListener('click', function () {
+      U.confirmBox('揭晓答案', '确定提前揭晓本轮答案？', function () {
+        revealRequested = true; revealRound();
+      });
+    });
+
+    $('#eraserBtn').addEventListener('click', function () {
+      erase = !erase;
+      $('#eraserBtn').classList.toggle('btn-accent', erase);
+      U.toast(erase ? '橡皮已开启' : '画笔模式', 'ok');
+    });
+    U.$$('.color-dot').forEach(function (d) {
+      d.addEventListener('click', function () {
+        U.$$('.color-dot').forEach(function (x) { x.classList.remove('sel'); });
+        d.classList.add('sel'); color = d.getAttribute('data-color'); erase = false;
+        $('#eraserBtn').classList.remove('btn-accent');
+      });
+    });
+    $('#undoBtn').addEventListener('click', async function () {
+      if (!isDrawer() || drawing) return;
+      // 以数据库里最大的 seq 为准删除最后一笔，避免本地 lastSeq 连点错乱
+      var rows = await C.getStrokes(room.code);
+      if (!rows.length) { window._savedStrokes = []; lastSeq = 0; clearPad(); return; }
+      var last = rows[rows.length - 1].seq;
+      await C.db.from('draw_strokes').delete().eq('room_code', room.code).eq('seq', last);
+      await C.db.from('room_events').insert({ room_code: room.code, actor: me.id, kind: 'redraw', payload: {} });
+      await reloadStrokes();
+      SFX.tap();
+    });
+    $('#clearBtn').addEventListener('click', async function () {
+      if (!isDrawer()) return;
+      U.confirmBox('清空画布', '确定清空你的画？', async function () {
+        await C.clearStrokes(room.code);
+        lastSeq = 0; window._savedStrokes = []; clearPad();
+        await C.db.from('room_events').insert({ room_code: room.code, actor: me.id, kind: 'redraw', payload: {} });
+      });
+    });
+    $('#guessBtn').addEventListener('click', sendGuess);
+    $('#guessInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendGuess(); });
+    $('#nextBtn').addEventListener('click', nextRound);
+    $('#startBtn').addEventListener('click', startGame);
+    $('#againBtn').addEventListener('click', async function () {
+      if (!isHost()) { U.toast('等待房主开启下一局', 'warn'); return; }
+      try {
+        await C.clearStrokes(room.code); await C.clearWords(room.code);
+        await C.db.from('guesses').delete().eq('room_code', room.code);
+        var st = blankState(); st.config = Rules.get('drawguess', room.state);
+        room = await C.updateRoomState(room.id, st, { status: 'waiting' });
+        lastSceneSig = ''; lastPhaseText = ''; renderPhase();
+        U.toast('已重置，等人齐后点开始', 'ok');
+      } catch (e) { U.toast('重置失败', 'error'); }
+    });
+
+    $('#createBtn').addEventListener('click', function () {
+      U.ensureName(function () {
+        Rules.configure('drawguess', { title: '你画我猜 · 开局设置' }, async function (res) {
+          try {
+            var st = Rules.withConfig('drawguess', blankState(), res.config);
+            var r = await C.createRoom('drawguess', st, { isPublic: res.isPublic });
+            window._savedStrokes = [];
+            U.toast('房间已创建', 'ok'); enterRoom(r);
+          } catch (e) { U.toast('创建失败：' + (e.message || e), 'error'); }
+        });
+      });
+    });
+    $('#joinBtn').addEventListener('click', function () {
+      var code = $('#joinInput').value.trim().toUpperCase();
+      if (code.length < 4) { U.toast('请输入有效房间码', 'warn'); return; }
+      U.ensureName(async function () {
+        try {
+          var r = await C.getRoom(code);
+          if (!r) { U.toast('找不到房间', 'error'); return; }
+          if (r.game !== 'drawguess') { U.toast('这不是你画我猜房间', 'warn'); return; }
+          // 房主或已在房间里的玩家（刷新/重开链接）直接进入，不受「游戏已开始」限制
+          var roomPlayers = await C.getPlayers(code);
+          var mine = roomPlayers.some(function (p) { return p.player_id === me.id; });
+          if (mine) { U.toast('欢迎回来', 'ok'); enterRoom(r); return; }
+          if (r.state.phase !== 'waiting') { U.toast('游戏已开始', 'warn'); return; }
+          var cap = (r.max_players || 6);
+          if (roomPlayers.length >= cap) { U.toast('房间已满', 'warn'); return; }
+          await C.joinRoom(code, me);
+          window._savedStrokes = [];
+          U.toast('已加入', 'ok'); enterRoom(r);
+        } catch (e) { U.toast('加入失败：' + (e.message || e), 'error'); }
+      });
+    });
+    $('#joinInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#joinBtn').click(); });
+    $('#copyBtn').addEventListener('click', function () {
+      var share = U.roomLink((room ? room.code : ''));
+      if (navigator.clipboard) navigator.clipboard.writeText(share).then(function () { U.toast('链接已复制', 'ok'); });
+      else U.toast('房间码：' + (room ? room.code : ''), 'ok');
+    });
+    $('#privacyBtn').addEventListener('click', async function () {
+      if (!room || !isHost()) { U.toast('只有房主能修改', 'warn'); return; }
+      await C.setRoomPrivacy(room.id, !room.is_public);
+      room = await C.getRoom(room.code);
+      $('#privacyBtn').textContent = room.is_public ? '🌐 公开' : '🔒 私密';
+      $('#privacyBtn').classList.toggle('btn-accent', !!room.is_public);
+      U.toast(room.is_public ? '已设为公开，会出现在大厅广场' : '已设为私密，凭房间码加入', 'ok');
+      SFX.tap();
+    });
+    $('#quitBtn').addEventListener('click', function () {
+      U.confirmBox('离开房间', '确定离开？', async function () {
+        clearInterval(pollTimer); clearInterval(hbTimer); clearInterval(timerTick);
+        try { await C.leaveRoom(room.code, me); await C.db.from('game_secrets').delete().eq('room_code', room.code).eq('player_id', me.id); } catch (e) {}
+        if (isHost()) { try { await C.deleteRoom(room.id); } catch (e) {} }
+        location.href = U.withShare('index.html');
+      });
+    });
+    U.bindBack('#backBtn', 'index.html');
+
+    me = C.getPlayer();
+    clearPad();
+    if (!me.name) U.showNameModal(function (name) { C.setPlayerName(name); me = C.getPlayer(); checkUrl(); });
+    else checkUrl();
+    function checkUrl() {
+      var m = location.search.match(/[?&]room=([A-Za-z0-9]+)/);
+      if (m) { $('#joinInput').value = m[1].toUpperCase(); $('#joinBtn').click(); }
+    }
+  })();
+  </script>
+</body>
+</html>

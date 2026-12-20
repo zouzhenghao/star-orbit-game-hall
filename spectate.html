@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0b0e1a">
+<title>观战大厅 · 星轨游戏厅</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .sp-wrap{ display:grid; grid-template-columns:280px 1fr; gap:14px; }
+  @media(max-width:900px){ .sp-wrap{ grid-template-columns:1fr; } }
+  .room-list{ max-height:calc(100vh - 210px); overflow:auto; }
+  .room-item{ display:flex; align-items:center; gap:9px; padding:10px 12px; border-radius:10px; cursor:pointer;
+    border:1px solid transparent; margin-bottom:4px; transition:.14s; }
+  .room-item:hover{ background:rgba(108,140,255,.08); }
+  .room-item.on{ background:rgba(108,140,255,.16); border-color:rgba(108,140,255,.34); }
+  .room-item .code{ font-weight:800; font-size:12px; letter-spacing:1px; }
+  .room-item .meta{ font-size:10px; color:var(--muted); }
+  .room-item .right{ margin-left:auto; }
+  .stage{ min-height:380px; }
+  .stage canvas{ background:#fff; border-radius:10px; max-width:100%; width:100%; height:auto; display:block; }
+  .seats{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+  .seat{ flex:1; min-width:120px; background:rgba(255,255,255,.03); border:1px solid var(--line);
+    border-radius:10px; padding:9px 12px; }
+  .seat .lb{ font-size:10px; color:var(--muted); }
+  .seat .nm{ font-size:13px; font-weight:700; margin-top:2px; }
+  .seat.turn{ border-color:var(--gold); }
+  .chatbox{ height:170px; overflow:auto; font-size:12px; line-height:1.9; padding:10px 12px;
+    background:rgba(0,0,0,.18); border-radius:10px; }
+  .chatbox .me{ color:var(--gold); }
+  .privacy-note{ font-size:10px; color:var(--muted); display:flex; gap:6px; align-items:center; margin-top:9px; }
+  .pstate{ display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:9px; }
+  .pcard{ background:rgba(255,255,255,.03); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .pcard .nm{ font-size:12px; font-weight:700; }
+  .pcard .sub{ font-size:10px; color:var(--muted); margin-top:3px; }
+  .card-mini{ display:inline-grid; place-items:center; min-width:30px;height:42px;padding:0 5px;border-radius:6px;
+    background:#fff;color:#111;font-weight:900;font-size:15px;border:2px solid #111; margin:2px; }
+  .card-mini.r{ color:#e5484d;} .card-mini.b{ color:#2f7de1;} .card-mini.g{ color:#2fb26b;} .card-mini.y{ color:#c89100;}
+  .card-mini.back{ background:linear-gradient(135deg,#2b3570,#4a2f7a); color:#fff; border-color:#7a86d6; }
+  .badge{ display:inline-flex; align-items:center; gap:4px; font-size:10px; padding:3px 8px; border-radius:20px; font-weight:700; }
+  .b-play{ background:rgba(56,232,198,.14); color:var(--accent); }
+  .b-wait{ background:rgba(255,209,102,.14); color:var(--gold); }
+  .b-end{ background:rgba(150,160,196,.14); color:var(--muted); }
+  .gdot{ width:9px;height:9px;border-radius:3px;display:inline-block;vertical-align:-1px;margin-right:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand"><div class="logo">👁️</div><div>观战大厅<small>SPECTATE</small></div></div>
+    <div class="row">
+      <span class="status-pill"><span class="pulse"></span>实时</span>
+      <button class="btn btn-ghost btn-sm" id="backBtn">← 返回大厅</button>
+    </div>
+  </div>
+
+  <div class="hero" style="padding:18px 0">
+    <h1 style="font-size:22px">观战所有公开对局</h1>
+    <p>实时观看公开房间的对局，在聊天区和大家一起交流战况。隐私受保护——谜底、身份、手牌、布阵都不会显示。</p>
+  </div>
+
+  <div class="sp-wrap">
+    <div class="card" style="margin:0">
+      <div class="panel-h" style="display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)">
+        <h3 style="margin:0;font-size:13px">公开房间</h3><span style="flex:1"></span>
+        <span class="muted tiny" id="cnt">0</span>
+      </div>
+      <div class="panel-b room-list" id="roomList" style="padding:10px"></div>
+    </div>
+    <div class="card" style="margin:0">
+      <div class="panel-h" style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)">
+        <h3 id="stageTitle" style="margin:0;font-size:13px">选择一个房间开始观战</h3>
+        <span style="flex:1"></span>
+        <span class="status-pill" id="stageLive" style="display:none"><span class="pulse"></span>实时</span>
+      </div>
+      <div class="panel-b stage" id="watchStage"><div class="empty">从左侧选一个公开房间，实时观战</div></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script src="assets/cloud.js"></script>
+<script src="assets/common.js"></script>
+<script src="assets/rules.js"></script>
+<script src="assets/config.js"></script>
+  <script src="assets/aichat.js"></script>
+  <script src="assets/chatroom.js"></script>
+<script src="assets/audio.js"></script>
+<script>
+(function(){
+  'use strict';
+  var C=GameCloud,U=UI,$=U.$,$$=U.$$,esc=U.escapeHtml;
+  var me=C.getPlayer(), rooms=[], playersByRoom={}, curCode=null, tickCount=0;
+  var GAME_NAME={gomoku:'五子棋',connect4:'四子棋',xiangqi:'中国象棋',reversi:'黑白棋',jungle:'斗兽棋',battleship:'海战棋',drawguess:'你画我猜',spy:'谁是卧底',uno:'UNO'};
+  var GAME_COLOR={gomoku:'#ff6b7a',connect4:'#ff9f43',xiangqi:'#f0b45a',reversi:'#4ecdc4',jungle:'#ffb347',battleship:'#5b8cff',drawguess:'#a06bff',spy:'#38e8c6',uno:'#ff5d8f'};
+  var XQ_LABEL={K:'帅',A:'仕',B:'相',R:'车',N:'马',C:'炮',P:'兵',k:'将',a:'士',b:'象',r:'车',n:'马',c:'炮',p:'卒'};
+  var JL_CH=['鼠','猫','狗','狼','豹','虎','狮','象'];
+  $('#backBtn').addEventListener('click',function(){ location.href=U.withShare('index.html'); });
+
+  async function q(b){ var r=await b; if(r&&r.error) throw r.error; return (r&&r.data)||[]; }
+  function badge(r){ var st=r.state&&r.state.phase;
+    if(r.status==='finished'||st==='ended') return '<span class="badge b-end">结束</span>';
+    if(r.status==='playing'||st==='drawing'||st==='playing'||st==='reveal') return '<span class="badge b-play">● 进行中</span>';
+    return '<span class="badge b-wait">○ 等待中</span>'; }
+
+  async function tick(){
+    try{
+      rooms=await C.listPublicRooms(null);
+      var pl=await q(C.db.from('room_players').select('*'));
+      var by={}; pl.forEach(function(p){ (by[p.room_code]||(by[p.room_code]=[])).push(p); });
+      playersByRoom=by; tickCount++;
+      $('#cnt').textContent=rooms.length+' 个房间';
+      renderList();
+      if(curCode) renderStage();
+    }catch(e){}
+  }
+  function renderList(){
+    $('#roomList').innerHTML=rooms.map(function(r){
+      var pc=(playersByRoom[r.code]||[]).length;
+      return '<div class="room-item'+(r.code===curCode?' on':'')+'" data-code="'+esc(r.code)+'">'+
+        '<span class="gdot" style="background:'+(GAME_COLOR[r.game]||'#6c8cff')+'"></span>'+
+        '<div><div class="code">'+esc(r.code)+'</div><div class="meta">'+esc(GAME_NAME[r.game]||r.game)+' · '+pc+' 人</div></div>'+
+        '<div class="right">'+badge(r)+'</div></div>';
+    }).join('')||'<div class="empty">暂无公开房间</div>';
+    $$('#roomList [data-code]').forEach(function(el){ el.addEventListener('click',function(){ curCode=el.getAttribute('data-code'); renderList(); renderStage(); }); });
+  }
+
+  async function renderStage(){
+    var room=rooms.filter(function(r){return r.code===curCode;})[0];
+    if(!room) return;
+    var pl=playersByRoom[curCode]||[], st=room.state||{}, g=room.game;
+    $('#stageTitle').innerHTML=esc(GAME_NAME[g]||g)+' · <span style="color:var(--gold)">'+esc(room.code)+'</span>';
+    $('#stageLive').style.display='inline-flex';
+    var html=seatsHtml(room,pl,st);
+    try{
+      if(g==='drawguess') html+=await drawguessStage(room,pl,st);
+      else if(g==='spy') html+=spyStage(room,pl,st);
+      else if(g==='uno') html+=unoStage(room,pl,st);
+      else if(g==='battleship') html+=battleshipStage(st);
+      else html+=boardStage(room,pl,st,g);
+    }catch(e){ html+='<div class="empty">画面加载失败</div>'; }
+    $('#watchStage').innerHTML=html;
+  }
+
+  function seatsHtml(room,pl,st){
+    var host=(pl.filter(function(p){return p.player_id===room.host;})[0]||{}).player_name||room.host_name||'房主';
+    var guestRow=pl.filter(function(p){return p.player_id!==room.host;})[0];
+    var guest=guestRow?guestRow.player_name:'等待加入';
+    var t1=(st.turn===1||st.drawerId===room.host)?' turn':'';
+    var t2=(st.turn===2||(guestRow&&st.drawerId===guestRow.player_id))?' turn':'';
+    var w=st.winner||0;
+    return '<div class="seats">'+
+      '<div class="seat'+(w===1?' win':t1)+'"><div class="lb">● 先手'+(w===1?' · 胜':'')+'</div><div class="nm">'+esc(host)+'</div></div>'+
+      '<div class="seat'+(w===2?' win':t2)+'"><div class="lb">○ 后手'+(w===2?' · 胜':'')+'</div><div class="nm">'+esc(guest)+'</div></div></div>';
+  }
+
+  function boardStage(room,pl,st,g){
+    var cfg=Rules.get(g,st)||{},W,H,board;
+    if(g==='gomoku'){ W=H=parseInt(cfg.size,10)||15; board=st.board||new Array(W*W).fill(0); }
+    else if(g==='connect4'){ var sz=String(cfg.size||'7x6').split('x'); W=parseInt(sz[0],10)||7;H=parseInt(sz[1],10)||6; board=st.board||new Array(W*H).fill(0); }
+    else if(g==='reversi'){ W=H=8;board=st.board||new Array(64).fill(0); }
+    else if(g==='xiangqi'){ W=9;H=10;board=st.board||[]; }
+    else if(g==='jungle'){ W=7;H=9;board=st.board||[]; }
+    var cs=g==='xiangqi'?52:(g==='jungle'?46:(W>=15?30:(g==='connect4'?44:48)));
+    var pad=(g==='xiangqi'||g==='jungle')?18:22;
+    var cw=W*cs+pad*2, ch=H*cs+pad*2+(g==='connect4'?20:0);
+    var id='cv_'+tickCount;
+    var out='<canvas id="'+id+'" width="'+cw+'" height="'+ch+'"></canvas>'+
+      '<div class="privacy-note">🔒 隐私观战 · '+(st.moves||0)+' 手 · '+Rules.label(g,cfg)+'</div>';
+    setTimeout(function(){ var cv=document.getElementById(id); if(cv) drawBoard(cv.getContext('2d'),g,W,H,board,st,cs,pad); },0);
+    return out;
+  }
+
+  function drawBoard(ctx,g,W,H,board,st,cs,pad){
+    ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+    ctx.fillStyle=(g==='xiangqi')?'#f3dfa8':(g==='jungle'?'#e7c980':'#f5f1e4');
+    ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
+    if(g==='xiangqi'){ drawXiangqi(ctx,W,H,board,st,cs,pad); return; }
+    if(g==='jungle'){ drawJungle(ctx,W,H,board,st,cs,pad); return; }
+    ctx.strokeStyle='rgba(40,40,60,.35)';ctx.lineWidth=1;
+    if(g==='connect4'){
+      ctx.fillStyle='#2f5fd0';ctx.fillRect(pad,20,W*cs,H*cs);
+      for(var r=0;r<H;r++)for(var c=0;c<W;c++){ctx.beginPath();ctx.arc(pad+c*cs+cs/2,20+r*cs+cs/2,cs*0.42,0,Math.PI*2);ctx.fillStyle='#0e1630';ctx.fill();}
+      for(var i=0;i<board.length;i++){ var v=board[i]; if(!v)continue; var cc=i%W,rr=(i/W)|0;
+        ctx.beginPath();ctx.arc(pad+cc*cs+cs/2,20+rr*cs+cs/2,cs*0.4,0,Math.PI*2);ctx.fillStyle=v===1?'#ff5d6c':'#ffd166';ctx.fill(); }
+    } else {
+      for(var c2=0;c2<W;c2++){ctx.beginPath();ctx.moveTo(pad+c2*cs,pad);ctx.lineTo(pad+c2*cs,pad+H*cs);ctx.stroke();}
+      for(var r2=0;r2<H;r2++){ctx.beginPath();ctx.moveTo(pad,pad+r2*cs);ctx.lineTo(pad+W*cs,pad+r2*cs);ctx.stroke();}
+      for(var k=0;k<board.length;k++){ var v2=board[k]; if(!v2)continue;
+        var cx=pad+(k%W)*cs+cs/2,cy=pad+((k/W)|0)*cs+cs/2,rad=cs*0.42;
+        if(g==='reversi'){ ctx.beginPath();ctx.arc(cx,cy,rad,0,Math.PI*2);ctx.fillStyle=v2===1?'#151a2e':'#fafafa';ctx.fill();ctx.strokeStyle='rgba(0,0,0,.35)';ctx.stroke(); }
+        else { var grd=ctx.createRadialGradient(cx-rad*.3,cy-rad*.3,1,cx,cy,rad);
+          if(v2===1){grd.addColorStop(0,'#5a5f72');grd.addColorStop(1,'#0d1020');}else{grd.addColorStop(0,'#fff');grd.addColorStop(1,'#cfd4e6');}
+          ctx.beginPath();ctx.arc(cx,cy,rad,0,Math.PI*2);ctx.fillStyle=grd;ctx.fill(); }
+      }
+    }
+  }
+  function drawXiangqi(ctx,W,H,board,st,cs,pad){
+    ctx.strokeStyle='rgba(60,40,10,.55)';ctx.lineWidth=1.2;
+    for(var c=0;c<W;c++){ctx.beginPath();ctx.moveTo(pad+c*cs,pad);ctx.lineTo(pad+c*cs,pad+(H-1)*cs);ctx.stroke();}
+    for(var r=0;r<H;r++){ctx.beginPath();ctx.moveTo(pad,pad+r*cs);ctx.lineTo(pad+(W-1)*cs,pad+r*cs);ctx.stroke();}
+    ctx.fillStyle='rgba(60,40,10,.7)';ctx.font='bold '+(cs*.5)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('楚 河    汉 界',pad+4*cs,pad+4.5*cs);
+    for(var i=0;i<board.length;i++){ var pc=board[i]; if(!pc||pc==='.')continue;
+      var red=pc===pc.toUpperCase(),cx=pad+(i%W)*cs,cy=pad+((i/W)|0)*cs;
+      ctx.beginPath();ctx.arc(cx,cy,cs*.42,0,Math.PI*2);ctx.fillStyle='#fbf3da';ctx.fill();
+      ctx.lineWidth=2;ctx.strokeStyle=red?'#c0392b':'#2c3e8c';ctx.stroke();
+      ctx.fillStyle=red?'#c0392b':'#2c3e8c';ctx.font='bold '+(cs*.5)+'px serif';ctx.fillText(XQ_LABEL[pc]||pc,cx,cy+1); }
+  }
+  function drawJungle(ctx,W,H,board,st,cs,pad){
+    for(var r=3;r<=5;r++)for(var c=1;c<=5;c++){ctx.fillStyle=(c+r)%2?'#6cb6ef':'#5aa8e6';ctx.fillRect(pad+c*cs,pad+r*cs,cs,cs);}
+    function mark(c,r,txt,col){ctx.fillStyle=col;ctx.fillRect(pad+c*cs,pad+r*cs,cs,cs);
+      ctx.fillStyle='rgba(80,50,10,.8)';ctx.font='bold '+(cs*.4)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(txt,pad+c*cs+cs/2,pad+r*cs+cs/2);}
+    [[3,0],[3,8]].forEach(function(p){mark(p[0],p[1],'穴',p[1]===0?'rgba(76,110,245,.3)':'rgba(229,72,77,.3)');});
+    [[2,0],[4,0],[3,1],[2,8],[4,8],[3,7]].forEach(function(p){mark(p[0],p[1],'陷','rgba(0,0,0,.12)');});
+    ctx.strokeStyle='rgba(60,35,5,.4)';ctx.lineWidth=1;
+    for(var c2=0;c2<W;c2++){ctx.beginPath();ctx.moveTo(pad+c2*cs,pad);ctx.lineTo(pad+c2*cs,pad+H*cs);ctx.stroke();}
+    for(var r2=0;r2<H;r2++){ctx.beginPath();ctx.moveTo(pad,pad+r2*cs);ctx.lineTo(pad+W*cs,pad+r2*cs);ctx.stroke();}
+    for(var i=0;i<board.length;i++){ var p=board[i]; if(!p)continue;
+      var cx=pad+(i%W)*cs+cs/2,cy=pad+((i/W)|0)*cs+cs/2;
+      ctx.beginPath();ctx.arc(cx,cy,cs*.4,0,Math.PI*2);ctx.fillStyle=p.s===1?'#fff0f0':'#eef4ff';ctx.fill();
+      ctx.lineWidth=2.5;ctx.strokeStyle=p.s===1?'#e5484d':'#4c6ef5';ctx.stroke();
+      ctx.fillStyle=p.s===1?'#c0392b':'#2f4fb5';ctx.font='bold '+(cs*.46)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(JL_CH[(p.r||1)-1]||'?',cx,cy+1); }
+  }
+
+  function battleshipStage(st){
+    var N=10,shots=st.shots||{},hits=st.hits||{};
+    function radar(seat){ var cs=26,pad=16,size=N*cs+pad*2,id='bs'+seat+'_'+tickCount;
+      var html='<div style="flex:1;min-width:230px"><div class="lb" style="font-size:11px;color:var(--muted);margin-bottom:6px">'+(seat===1?'玩家 1 雷达':'玩家 2 雷达')+'</div><canvas id="'+id+'" width="'+size+'" height="'+size+'" style="max-width:260px"></canvas></div>';
+      setTimeout(function(){var cv=document.getElementById(id);if(!cv)return;var x=cv.getContext('2d');
+        x.fillStyle='#0e1a33';x.fillRect(0,0,size,size);x.strokeStyle='rgba(120,160,255,.25)';
+        for(var i=0;i<=N;i++){x.beginPath();x.moveTo(pad+i*cs,pad);x.lineTo(pad+i*cs,pad+N*cs);x.stroke();x.beginPath();x.moveTo(pad,pad+i*cs);x.lineTo(pad+N*cs,pad+i*cs);x.stroke();}
+        var sh=shots[seat]||[],ht=hits[seat]||[];
+        sh.forEach(function(idx){var cx=pad+(idx%N)*cs+cs/2,cy=pad+((idx/N)|0)*cs+cs/2;x.beginPath();x.arc(cx,cy,3,0,Math.PI*2);x.fillStyle='rgba(180,200,255,.5)';x.fill();});
+        ht.forEach(function(idx){var cx=pad+(idx%N)*cs+cs/2,cy=pad+((idx/N)|0)*cs+cs/2;x.strokeStyle='#ff5d6c';x.lineWidth=2.5;x.beginPath();x.moveTo(cx-6,cy-6);x.lineTo(cx+6,cy+6);x.moveTo(cx+6,cy-6);x.lineTo(cx-6,cy+6);x.stroke();});
+      },0); return html; }
+    return '<div style="display:flex;gap:20px;flex-wrap:wrap">'+radar(1)+radar(2)+'</div>'+
+      '<div class="privacy-note">🔒 战舰布阵保密，仅显示命中(✕)与落空(·) · '+(st.moves||0)+' 次开火</div>';
+  }
+
+  async function drawguessStage(room,pl,st){
+    var strokes=await q(C.db.from('draw_strokes').select('*').eq('room_code',room.code).order('seq',{ascending:true}));
+    var guesses=await q(C.db.from('guesses').select('*').eq('room_code',room.code).order('id',{ascending:true}).limit(80));
+    var drawer=(pl.filter(function(p){return p.player_id===st.drawerId;})[0]||{}).player_name||'—';
+    var shown=(st.phase==='reveal'||st.phase==='ended')?esc(st.revealWord||'？'):(function(){var s='';for(var i=0;i<(st.wordLen||0);i++)s+='＿ ';return s.trim();})();
+    var correct=(st.correct||[]).length, guessers=pl.filter(function(p){return p.player_id!==st.drawerId;}).length;
+    var id='dg_'+tickCount;
+    var html='<div class="seats"><div class="seat"><div class="lb">✎ 画师</div><div class="nm">'+esc(drawer)+'</div></div>'+
+      '<div class="seat"><div class="lb">谜面</div><div class="nm" style="color:var(--gold);letter-spacing:3px">'+shown+'</div></div>'+
+      '<div class="seat"><div class="lb">猜对</div><div class="nm">'+correct+' / '+guessers+'</div></div></div>'+
+      '<canvas id="'+id+'" width="720" height="520"></canvas>'+
+      '<div class="chatbox">'+(guesses.length?guesses.map(function(g){return '<div class="'+(g.correct?'me':'')+'"><b>'+esc(g.player_name||'玩家')+'</b>：'+esc(g.text)+(g.correct?' ✓':'')+'</div>';}).join(''):'<div class="empty">还没有人猜…</div>')+'</div>'+
+      '<div class="privacy-note">🔒 作画阶段谜底保密 · 第 '+(st.round||0)+' 轮</div>';
+    setTimeout(function(){var cv=document.getElementById(id);if(!cv)return;var x=cv.getContext('2d');
+      x.fillStyle='#fff';x.fillRect(0,0,720,520);
+      strokes.forEach(function(row){var s=row.stroke||row,pts=s.points;if(!pts||!pts.length)return;
+        x.strokeStyle=s.color||'#1a1f2e';x.lineWidth=s.width||4;x.lineCap='round';x.lineJoin='round';
+        x.beginPath();x.moveTo(pts[0][0]*720,pts[0][1]*520);for(var i=1;i<pts.length;i++)x.lineTo(pts[i][0]*720,pts[i][1]*520);x.stroke();});
+    },0);
+    return html;
+  }
+
+  function spyStage(room,pl,st){
+    var elim=st.eliminated||[],votes=st.votes||{};
+    var phase={waiting:'等待中',describe:'描述中',vote:'投票中',reveal:'揭晓',ended:'结束'}[st.phase]||(st.phase||'—');
+    var cards=pl.map(function(p){var dead=elim.indexOf(p.player_id)>=0,vc=votes[p.player_id]!=null?votes[p.player_id]:0;
+      return '<div class="pcard" style="'+(dead?'opacity:.45':'')+'"><div class="nm">'+esc(p.player_name||'玩家')+'</div><div class="sub">'+(dead?'已淘汰':'存活')+' · 得票 '+vc+'</div></div>';}).join('');
+    var desc=(st.descriptions||[]).slice(-8).map(function(d){var nm=(pl.filter(function(p){return p.player_id===d.player_id;})[0]||{}).player_name||'玩家';
+      return '<div><b>'+esc(nm)+'</b>：'+esc(d.text||'')+'</div>';}).join('');
+    return '<div class="seats"><div class="seat"><div class="lb">阶段</div><div class="nm">'+phase+'</div></div>'+
+      '<div class="seat"><div class="lb">轮次</div><div class="nm">第 '+(st.round||0)+' 轮</div></div>'+
+      '<div class="seat"><div class="lb">存活</div><div class="nm">'+(pl.length-elim.length)+' / '+pl.length+'</div></div></div>'+
+      '<div class="pstate">'+cards+'</div><div class="chatbox" style="margin-top:12px">'+(desc||'<div class="empty">还没有人描述…</div>')+'</div>'+
+      '<div class="privacy-note">🔒 卧底身份与词保密 · 结果：'+(st.outInfo?esc(st.outInfo):'未揭晓')+'</div>';
+  }
+
+  function unoStage(room,pl,st){
+    var order=st.order||[],turnId=order[st.turn||0];
+    var turnName=(pl.filter(function(p){return p.player_id===turnId;})[0]||{}).player_name||'—';
+    function cardHtml(c){ if(!c)return '<span class="card-mini back">?</span>';var col={red:'r',blue:'b',green:'g',yellow:'y'}[c.color]||'';
+      return '<span class="card-mini '+col+'">'+esc(c.label||c.value||'?')+'</span>'; }
+    var cards=pl.map(function(p){var cnt=(st.counts&&st.counts[p.player_id])||0,active=p.player_id===turnId;
+      return '<div class="pcard" style="'+(active?'border-color:var(--gold)':'')+'"><div class="nm">'+esc(p.player_name||'玩家')+(active?' · 出牌中':'')+'</div>'+
+        '<div class="sub">手牌 '+cnt+' 张'+(st.uno===p.player_id?' · UNO!':'')+' <span class="card-mini back" style="width:16px;height:22px;font-size:9px">?</span></div></div>';}).join('');
+    return '<div class="seats"><div class="seat"><div class="lb">当前出牌</div><div class="nm">'+esc(turnName)+'</div></div>'+
+      '<div class="seat"><div class="lb">牌堆</div><div class="nm">'+(st.deck||0)+'</div></div>'+
+      '<div class="seat"><div class="lb">方向</div><div class="nm">'+(st.dir===1?'顺时针 ↻':'逆时针 ↺')+'</div></div></div>'+
+      '<div style="margin:12px 0"><div class="lb" style="font-size:11px;color:var(--muted);margin-bottom:6px">底牌</div>'+cardHtml(st.top)+'</div>'+
+      '<div class="pstate">'+cards+'</div><div class="privacy-note">🔒 手牌内容保密，仅显示张数</div>';
+  }
+
+  // 大厅聊天室：观战区也能和大家交流战况
+  ChatRoom.mount('LOBBY', me.id, me.name);
+  tick(); setInterval(tick,3000);
+})();
+</script>
+</body>
+</html>
